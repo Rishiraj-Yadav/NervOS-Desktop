@@ -1,0 +1,4 @@
+interface:
+  display_name: "NervOS Release"
+  short_description: "Check installer readiness and release evidence"
+  default_prompt: "Use $nervos-release to check installer readiness and release evidence for NervOS Desktop."

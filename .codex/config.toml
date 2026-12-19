@@ -1,0 +1,4 @@
+# Inherit user model, permissions, approval policy and tools.
+# Limit explicitly requested reviews to one level of delegation.
+[agents]
+max_depth = 1

@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/NervOS.Application/NervOS.Application.csproj" />
+  <Project Path="src/NervOS.Core/NervOS.Core.csproj" />
+  <Project Path="src/NervOS.Desktop/NervOS.Desktop.csproj" />
+  <Project Path="src/NervOS.Infrastructure/NervOS.Infrastructure.csproj" />
+  <Project Path="tests/NervOS.IntegrationTests/NervOS.IntegrationTests.csproj" />
+  <Project Path="tests/NervOS.UnitTests/NervOS.UnitTests.csproj" />
+</Solution>

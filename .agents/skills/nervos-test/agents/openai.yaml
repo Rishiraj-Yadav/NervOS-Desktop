@@ -1,0 +1,4 @@
+interface:
+  display_name: "NervOS Test"
+  short_description: "Select and run focused Windows regression checks"
+  default_prompt: "Use $nervos-test to select and run focused windows regression checks for NervOS Desktop."

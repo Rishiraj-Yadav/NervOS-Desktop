@@ -1,0 +1,4 @@
+interface:
+  display_name: "NervOS Feature"
+  short_description: "Implement a scoped desktop feature with evidence"
+  default_prompt: "Use $nervos-feature to implement a scoped desktop feature with evidence for NervOS Desktop."

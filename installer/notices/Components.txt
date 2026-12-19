@@ -1,0 +1,20 @@
+NervOS Desktop uses the following third-party software.
+
+.NET and Windows Desktop runtime, Entity Framework Core, Microsoft.Data.Sqlite
+and Microsoft.Extensions libraries, System.Security.Cryptography.ProtectedData
+Copyright (c) .NET Foundation and Contributors and Microsoft Corporation.
+MIT license. See LICENSE.TXT and THIRD-PARTY-NOTICES.TXT.
+https://github.com/dotnet
+
+PdfPig 0.1.16, Copyright UglyToad and contributors
+https://github.com/UglyToad/PdfPig
+SQLitePCLRaw 2.1.14, Copyright SourceGear, LLC
+https://github.com/ericsink/SQLitePCL.raw
+See Apache-2.0.txt.
+
+SQLite (e_sqlite3), public domain
+https://sqlite.org/copyright.html
+
+Installer created with Inno Setup by Jordan Russell and Martijn Laan.
+https://jrsoftware.org/
+See Inno-Setup.txt.

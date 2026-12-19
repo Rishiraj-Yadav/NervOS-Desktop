@@ -1,0 +1,10 @@
+* text=auto
+*.md text eol=lf
+*.toml text eol=lf
+*.yaml text eol=lf
+*.cs text eol=crlf
+*.xaml text eol=crlf
+*.csproj text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.pdf binary

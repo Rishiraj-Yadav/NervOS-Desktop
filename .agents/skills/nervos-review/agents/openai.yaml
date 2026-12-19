@@ -1,0 +1,4 @@
+interface:
+  display_name: "NervOS Review"
+  short_description: "Review boundaries and privacy in desktop changes"
+  default_prompt: "Use $nervos-review to review boundaries and privacy in desktop changes for NervOS Desktop."
