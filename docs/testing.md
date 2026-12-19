@@ -34,3 +34,15 @@ Every row is a planned test. Use [status](status.md) for actual results. Unit te
 Record milestone and test ID, revision or artifact fingerprint, timestamp, Windows build, command or steps, expected and actual result, pass/fail/skipped, redacted evidence location and follow-up. Use synthetic markers rather than customer data. Record automated counts separately from manual checks. A missing environment or unauthorized live call stays unverified. Do not substitute mock results for live integration evidence.
 
 Boundary checks share the reviewed limits in [security](security.md). Keep variable model content outside deterministic assertions. For a defect, add a reproduction before the fix where practical, rerun it and check the adjacent failure path. See [release](release.md).
+
+## Phase 10 UI regression procedure
+
+Run the commands in [development](development.md) in an interactive Windows session. The focused command after the Release build is
+
+~~~powershell
+dotnet test tests/NervOS.IntegrationTests -c Release --no-build --filter 'FullyQualifiedName~RedesignTests|FullyQualifiedName~CandidateAccessibilityTests' --logger 'console;verbosity=detailed'
+~~~
+
+[RedesignTests](../tests/NervOS.IntegrationTests/RedesignTests.cs) uses a fresh temporary SQLite database and controlled responses. RenderWorkspace saves WPF client-area PNGs under the integration test output directory in Phase10. Inspect the five destinations and review at requested outer sizes 700 × 460, 1000 × 660 and 1440 × 900. It also exercises the offline welcome, detail navigation, draft retention, search keyboard handling, no matches, a full queue and exact queued filter. The large library fixture loads 10,000 synthetic records, splits reused profile names by ID, checks output exclusion and reset, and bounds the realized rows. Report timings as observations on the test machine.
+
+[CandidateAccessibilityTests](../tests/NervOS.IntegrationTests/CandidateAccessibilityTests.cs) checks WPF layout at 96, 144 and 192 DPI, button text and contrast, field names, sidebar bounds and the system brush overrides. These are separate exercises from physical display scaling, Windows contrast theme changes and screen reader use. Keep live provider, packaging and installer qualification separate.

@@ -22,6 +22,9 @@ public sealed partial class WritingViewModel
     public bool AcceptsDocuments => current.Agent?.AllowDocuments ?? true;
     public bool LocalOnly => session.LocalOnly;
     public bool CloudAllowed => !LocalOnly && !ChangingPrivacy && Idle;
+    public string KeyLifetime => session.Connection == null ? "Connect one OpenAI or Gemini model." :
+        session.Connection.Remember ? "Key remembered with Windows user protection." :
+        session.Connected ? "Key available for this session only." : "Session key unavailable. Connect again to use cloud models.";
     public string PrivacyAction => LocalOnly ? "Allow cloud connections" : "Enable local-only mode";
     public string PrivacyState => LocalOnly ? "Local-only · Cloud blocked" : "Cloud by approval";
     public string LocalMessage { get; private set; } = "Start Ollama with cloud disabled, then check for installed text models.";
@@ -29,7 +32,8 @@ public sealed partial class WritingViewModel
     public bool ChangingPrivacy { get; private set; }
     public bool Managing => !Busy && !Comparing && !EditorOpen;
     public bool EditorOpen { get; private set; }
-    public bool TaskVisible => !EditorOpen;
+    public bool TaskVisible => !EditorOpen || Unsaved;
+    public bool ShowEditor => EditorOpen && !Unsaved;
     public bool Custom => current.Agent != null;
     public bool BuiltIn => !Custom;
     public string AgentTitle => current.ToString();
@@ -135,13 +139,13 @@ public sealed partial class WritingViewModel
             .Concat(session.LocalModels).ToList();
         if (builtInTarget != null && !Targets.Contains(builtInTarget)) builtInTarget = null;
         if (!EditorOpen) return;
-        EditorTargets = Targets;
-        if (EditorTarget != null && !Targets.Contains(EditorTarget)) EditorTarget = null;
+        EditorTargets = EditorTarget != null && !Targets.Contains(EditorTarget) ? [EditorTarget, .. Targets] : Targets;
     }
 
     private void RefreshProfiles(Guid? select)
     {
-        Choices = [.. Enum.GetValues<Template>().Select(t => new Choice(null, t)), .. session.Profiles.Select(a => new Choice(a))];
+        Choices = [.. Enum.GetValues<Template>().Select(t => new Choice(null, t)), .. session.Profiles.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Select(a => new Choice(a))];
+        RebuildFilters();
         concise = false;
         current = Choices.FirstOrDefault(c => c.Agent?.Id == select) ?? Choices[0];
     }
@@ -192,6 +196,7 @@ public sealed partial class WritingViewModel
         {
             check.Dispose();
             check = null;
+            localChecked = true;
             Busy = Discovering = false;
             Refresh();
         }

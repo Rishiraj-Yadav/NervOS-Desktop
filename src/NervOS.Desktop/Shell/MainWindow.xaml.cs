@@ -25,6 +25,17 @@ public partial class MainWindow : Window
         SystemParameters.StaticPropertyChanged += SystemSettingsChanged;
         Closed += (_, _) => SystemParameters.StaticPropertyChanged -= SystemSettingsChanged;
         Loaded += (_, _) => Home.Focus();
+        Writing.PropertyChanged += RefreshDirectory;
+        Closed += (_, _) => { Writing.PropertyChanged -= RefreshDirectory; Writing.Detach(); };
+        RefreshCards();
+    }
+
+    private void RefreshDirectory(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != null) return;
+        if (MyAgents.IsSelected && !TaskPanel.IsVisible) RefreshCards();
+        LayoutReader();
+        ResumeActivation();
     }
 
     private void SystemSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -42,14 +53,40 @@ public partial class MainWindow : Window
                 new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? night : light));
         }
 
-        Set("Canvas", "#F5F7FA", "#101721", SystemColors.WindowBrush);
-        Set("Surface", "#FFFFFF", "#192331", SystemColors.WindowBrush);
-        Set("Ink", "#16273B", "#F4F7FA", SystemColors.WindowTextBrush);
-        Set("Muted", "#50637A", "#B3C3D7", SystemColors.WindowTextBrush);
-        Set("Line", "#DEE5EA", "#314151", SystemColors.WindowTextBrush);
-        Set("Accent", "#09695F", "#73E1C4", SystemColors.HighlightBrush);
-        Set("OnAccent", "#FFFFFF", "#092F2A", SystemColors.HighlightTextBrush);
-        Set("Tint", "#DEF3ED", "#21403F", SystemColors.ControlBrush);
+        Set("LightPreview", "#FFFFFF", "#FFFFFF", SystemColors.WindowBrush);
+        Set("DarkPreview", "#201F35", "#201F35", SystemColors.WindowBrush);
+        Set("LightInk", "#12132F", "#12132F", SystemColors.WindowTextBrush);
+        Set("DarkInk", "#F6F5FF", "#F6F5FF", SystemColors.WindowTextBrush);
+        Set("LightLink", "#6034DA", "#6034DA", SystemColors.HighlightBrush);
+        Set("DarkLink", "#B9A2FF", "#B9A2FF", SystemColors.HighlightBrush);
+        Set("Canvas", "#F8F8FE", "#111120", SystemColors.WindowBrush);
+        Set("Sidebar", "#F1EFFF", "#19182C", SystemColors.WindowBrush);
+        Set("Surface", "#FFFFFF", "#201F35", SystemColors.WindowBrush);
+        Set("Hover", "#F4F0FF", "#2B2846", SystemColors.ControlBrush);
+        Set("Line", "#DEDCF3", "#413E60", SystemColors.WindowTextBrush);
+        Set("Edge", "#777594", "#9491B6", SystemColors.WindowTextBrush);
+        Set("Ink", "#12132F", "#F6F5FF", SystemColors.WindowTextBrush);
+        Set("Muted", "#505270", "#C3C1DA", SystemColors.WindowTextBrush);
+        Set("Link", "#5B32D6", "#BEA9FF", SystemColors.WindowTextBrush);
+        Set("Accent", "#6034DA", "#B9A2FF", SystemColors.HighlightBrush);
+        Set("OnAccent", "#FFFFFF", "#17112B", SystemColors.HighlightTextBrush);
+        Set("Tint", "#E8DFFF", "#382B60", SystemColors.ControlBrush);
+        Set("Success", "#DDF9EF", "#123C33", SystemColors.WindowBrush);
+        Set("SuccessText", "#08634D", "#86E7C3", SystemColors.WindowTextBrush);
+        Set("Waiting", "#FFF0DE", "#452B19", SystemColors.WindowBrush);
+        Set("WaitingText", "#874009", "#FFC68D", SystemColors.WindowTextBrush);
+        Set("Attention", "#FFF7CC", "#403816", SystemColors.WindowBrush);
+        Set("AttentionText", "#705700", "#FFE487", SystemColors.WindowTextBrush);
+        Set("Failure", "#FEE8EC", "#451F30", SystemColors.WindowBrush);
+        Set("FailureText", "#A51D40", "#FFA8BC", SystemColors.WindowTextBrush);
+        Resources[SystemColors.WindowBrushKey] = Resources["Surface"];
+        Resources[SystemColors.WindowTextBrushKey] = Resources["Ink"];
+        Resources[SystemColors.ControlBrushKey] = Resources["Sidebar"];
+        Resources[SystemColors.ControlTextBrushKey] = Resources["Ink"];
+        Resources[SystemColors.HighlightBrushKey] = Resources["Accent"];
+        Resources[SystemColors.HighlightTextBrushKey] = Resources["OnAccent"];
+        Resources[SystemColors.GrayTextBrushKey] = Resources["Muted"];
+        ThemeTray();
     }
 
     internal void Restore()
@@ -64,24 +101,43 @@ public partial class MainWindow : Window
     private void Navigate(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != sender || MyAgents == null) return;
+        activationVersion++;
+        pendingResult = null;
         ApiKey?.Clear();
-        Writing.Navigate(MyAgents.IsSelected);
+        if (MyAgents.IsSelected) RefreshCards();
+        Writing.Navigate(MyAgents.IsSelected && TaskPanel?.Visibility == Visibility.Visible);
+        if (Tabs?.IsLoaded == true) Page.ScrollToTop();
     }
 
-    private void StartWriting(object sender, RoutedEventArgs e) => MyAgents.IsSelected = true;
-    private void ShowActivity(object sender, RoutedEventArgs e) => Activity.IsSelected = true;
-    private async void Inspect(object sender, RoutedEventArgs e) => await Writing.InspectAsync((Entry)((Button)sender).DataContext);
+    private void StartWriting(object sender, RoutedEventArgs e)
+    {
+        SwitchPanel(TaskPanel);
+        Writing.Navigate(true);
+    }
+    private void ShowActivity(object sender, RoutedEventArgs e)
+    {
+        Writing.AgentFilter = Writing.AgentFilters[0];
+        Writing.StageFilter = Writing.StageFilters[0];
+        Activity.IsSelected = true;
+    }
+    private async void Inspect(object sender, RoutedEventArgs e)
+    {
+        var entry = (Entry)((Button)sender).DataContext;
+        if (Writing.Inspected == entry.Id) Writing.CloseTimeline();
+        else await Writing.InspectAsync(entry);
+    }
     private async void CancelTask(object sender, RoutedEventArgs e) => await Writing.CancelAsync(((Entry)((Button)sender).DataContext).Id);
     private void CancelAll(object sender, RoutedEventArgs e) => RequestCancelAll();
     private void RunAgain(object sender, RoutedEventArgs e)
     {
         var entry = (Entry)((Button)sender).DataContext;
-        MyAgents.IsSelected = true;
+        if (!CanSwitch()) return;
+        StartWriting(sender, e);
         Writing.Again(entry);
     }
     private async void SetOption(object sender, RoutedEventArgs e) => await Writing.SetOptionAsync((string)((Button)sender).Tag);
     private void QuitClick(object sender, RoutedEventArgs e) => RequestQuit();
-    private void ShowResults(object sender, RoutedEventArgs e) => Results.IsSelected = true;
+    private void ShowResults(object sender, RoutedEventArgs e) { ResetResults(sender, e); Results.IsSelected = true; }
     private void SettingsClick(object sender, RoutedEventArgs e) => OpenSetup(Writing.Local || Writing.LocalOnly);
     private void LocalSetup(object sender, RoutedEventArgs e) => OpenSetup(true);
     private void CloudSetup(object sender, RoutedEventArgs e) => OpenSetup(false);
@@ -105,7 +161,12 @@ public partial class MainWindow : Window
         await Writing.TogglePrivacyAsync();
     }
     private async void Discover(object sender, RoutedEventArgs e) => await Writing.DiscoverAsync();
-    private void NewProfile(object sender, RoutedEventArgs e) => Writing.Edit(true, false);
+    private void NewProfile(object sender, RoutedEventArgs e)
+    {
+        if (!CanSwitch()) return;
+        StartWriting(sender, e);
+        Writing.Edit(true, false);
+    }
     private void DuplicateProfile(object sender, RoutedEventArgs e) => Writing.Edit(false, true);
     private void EditProfile(object sender, RoutedEventArgs e) => Writing.Edit(false, false);
     private void CloseEditor(object sender, RoutedEventArgs e) => Writing.CloseEditor();
@@ -114,9 +175,15 @@ public partial class MainWindow : Window
     private async void RemoveProfile(object sender, RoutedEventArgs e)
     {
         if (Confirm($"Remove {Writing.AgentTitle} and its instructions? Existing tasks and results will remain."))
+        {
             await Writing.UpdateProfileAsync(true);
+            DirectoryBack(sender, e);
+        }
     }
     private void ModelChanged(object sender, SelectionChangedEventArgs e) => ApiKey?.Clear();
+    private bool ConfirmReplacement() =>
+        Confirm("Replace your current draft with this file? Unsaved edits will be lost.");
+
     private async void ChooseDocument(object sender, RoutedEventArgs e)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
@@ -125,7 +192,7 @@ public partial class MainWindow : Window
             DereferenceLinks = false,
             AddToRecent = false
         };
-        if (dialog.ShowDialog(this) == true) await Writing.ImportAsync([dialog.FileName]);
+        if (dialog.ShowDialog(this) == true) await Writing.ImportAsync([dialog.FileName], ConfirmReplacement);
         if (IsActive) ((Button)sender).Focus();
     }
 
@@ -139,10 +206,13 @@ public partial class MainWindow : Window
     private async void DocumentDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        await Writing.ImportDropAsync(e.Data);
+        await Writing.ImportDropAsync(e.Data, ConfirmReplacement);
     }
 
-    private void RemoveDocument(object sender, RoutedEventArgs e) => Writing.RemoveDocument();
+    private void RemoveDocument(object sender, RoutedEventArgs e)
+    {
+        if (Confirm("Clear the file and any edited text? The original file stays on disk.")) Writing.RemoveDocument();
+    }
 
     private async void Export(object sender, RoutedEventArgs e)
     {
@@ -161,8 +231,20 @@ public partial class MainWindow : Window
         if (IsActive) ((Button)sender).Focus();
     }
 
-    private void Prepare(object sender, RoutedEventArgs e) => Writing.Prepare();
-    private void Cancel(object sender, RoutedEventArgs e) => Writing.Cancel();
+    private void Prepare(object sender, RoutedEventArgs e)
+    {
+        Writing.Prepare();
+        if (Writing.Reviewing) Dispatcher.InvokeAsync(() =>
+        {
+            if (!ReviewPanel.IsVisible) return;
+            if (ReviewPanel.ActualHeight < Page.ViewportHeight) ReviewPanel.BringIntoView();
+            else ReviewTop.BringIntoView();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+    private void Cancel(object sender, RoutedEventArgs e)
+    {
+        if (!Writing.Reviewing || !Writing.HasDocument || Confirm("Cancel review and clear the document and any edited text?")) Writing.Cancel();
+    }
     private async void Run(object sender, RoutedEventArgs e) => await Writing.SubmitAsync();
     private void Clear(object sender, RoutedEventArgs e)
     {
@@ -185,7 +267,7 @@ public partial class MainWindow : Window
 
     private async void RemoveConnection(object sender, RoutedEventArgs e)
     {
-        if (Confirm("Remove the active connection and its key from this PC? Saved rewrites will remain."))
+        if (Confirm("Remove the active connection and its key from this PC? Saved results will remain."))
         {
             ApiKey.Clear();
             await Writing.DisconnectAsync();
@@ -196,8 +278,11 @@ public partial class MainWindow : Window
     {
         if (((Button)sender).DataContext is Entry entry)
         {
+            if (Writing.Busy) { pendingResult = entry.Id; return; }
+            if (Home.IsSelected) ResetResults(sender, e);
             Results.IsSelected = true;
             await Writing.OpenAsync(entry);
+            if (Results.IsSelected && Writing.ShowingResult) Page.ScrollToTop();
         }
     }
 
@@ -206,7 +291,7 @@ public partial class MainWindow : Window
         if (sender is not Button { DataContext: Entry entry } button) return;
         bool history = button.Tag as string == "History";
         string what = history ? "this task, its events and any saved result" : "this saved result only, keeping the task history";
-        await Writing.DeleteAsync(entry, history, Confirm($"Delete {what} from this PC?\n{entry.Summary}\nBackups may still contain data."));
+        await Writing.DeleteAsync(entry, history, Confirm($"Delete {what} from this PC?\n{entry.Summary}\nExports remain unchanged. Backups may still contain data."));
     }
 
     private bool Confirm(string message) => MessageBox.Show(this, message, "NervOS",

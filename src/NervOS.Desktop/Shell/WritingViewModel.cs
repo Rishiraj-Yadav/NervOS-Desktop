@@ -13,6 +13,12 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
     private string draft = "";
     private bool consent;
     private bool onPage;
+    private Action? queueChanged;
+    public void Detach()
+    {
+        if (queueChanged != null) session.QueueChanged -= queueChanged;
+        queueChanged = null;
+    }
     private Destination selected = Destination.Supported[0];
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -38,9 +44,15 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
             if (draft == value || Busy) return;
             draft = value;
             draftVersion++;
-            if (review != null) DiscardReview();
+            var reviewed = review != null;
+            if (reviewed) DiscardReview();
             Message = "";
-            Refresh();
+            if (!reviewed)
+            {
+                foreach (var property in new[] { nameof(Draft), nameof(DraftLabel), nameof(TaskAction), nameof(Message), nameof(Reviewing), nameof(Consent), nameof(CanSubmit) })
+                    PropertyChanged?.Invoke(this, new(property));
+            }
+            else Refresh();
         }
     }
 
@@ -63,6 +75,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
     public bool Idle => !Busy;
     public bool Checking => check != null;
     public bool Sending => ActiveCount > 0;
+    public string ReviewedText => review?.Text ?? "";
     public bool Reviewing => review != null;
     public bool Editing => !Comparing;
     public bool CanSubmit => Reviewing && consent && Ready && Idle && !Full;
@@ -91,7 +104,11 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         Options = await Task.Run(session.Options);
         startAtSignIn = await Task.Run(() => signIn?.Enabled == true);
         if (SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext ui)
-            session.QueueChanged += () => ui.Post(async _ => await Reload(), null);
+        {
+            Detach();
+            queueChanged = () => ui.Post(async _ => { if (queueChanged != null) await Reload(); }, null);
+            session.QueueChanged += queueChanged;
+        }
         selected = Destination.Supported.FirstOrDefault(m => m == session.Connection?.Target) ?? selected;
         builtInTarget = session.Connected ? selected : null;
         RefreshProfiles(null);
@@ -111,10 +128,12 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         try
         {
             History = await Task.Run(session.History);
-            AgentFilters = ["All agents", .. History.Select(e => e.AgentName).Distinct().Order()];
-            if (!AgentFilters.Contains(agentFilter)) agentFilter = AgentFilters[0];
+            IndexHistory();
+            if (StorageUnavailable) HistoryMessage = "";
+            StorageUnavailable = false;
+            if (Opened != null && !Results.Any(e => e.Id == Opened.Id)) CloseResult();
         }
-        catch (StorageException) { HistoryMessage = "Couldn’t load history. Check local storage and reopen NervOS."; }
+        catch (StorageException) { StorageUnavailable = true; HistoryMessage = "Couldn’t load history. Check local storage and reopen NervOS."; }
         finally { viewStateGate.Release(); }
         Refresh();
     }
@@ -133,6 +152,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
             var response = await Task.Run(() => key == null
                 ? session.TestExistingAsync(target, check.Token)
                 : session.ConnectAsync(target, key, remember, check.Token));
+            cloudChecked = response == Failure.None;
             if (response == Failure.None && builtInTarget?.Local != true) builtInTarget = target;
             ConnectionMessage = response == Failure.None ? "Model access verified." : Explain(response);
         }
@@ -252,6 +272,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
     private void ShowRescue()
     {
         if (!rescued.TryPeek(out var text)) return;
+        DiscardReview();
         Original = "";
         Output = text;
         Unsaved = true;
@@ -269,8 +290,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
             if (!Unsaved) Output = "";
             if (Reviewing) DiscardReview();
         }
-        SavedText = "";
-        Opened = null;
+        CloseResult();
         HistoryMessage = "";
         Refresh();
     }
@@ -296,18 +316,45 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         if (!string.IsNullOrEmpty(text)) writeText(text);
     }
 
+    private int readVersion;
+    private Entry? failedRead;
+    public bool CanRetryRead => failedRead != null && Idle;
+    public Task RetryReadAsync() => failedRead is { } entry ? OpenAsync(entry) : Task.CompletedTask;
+
+    public void CloseResult()
+    {
+        readVersion++;
+        failedRead = null;
+        SavedText = "";
+        Opened = null;
+        Refresh();
+    }
+
     public async Task OpenAsync(Entry entry)
     {
-        if (Busy || !entry.HasResult) return;
+        if (!entry.HasResult) { CloseResult(); return; }
+        if (Busy) return;
+        var version = ++readVersion;
+        failedRead = null;
+        Opened = null;
+        SavedText = "";
+        HistoryMessage = "";
         Busy = true;
         Refresh();
         try
         {
-            SavedText = await Task.Run(() => session.ReadResult(entry.Id)) ?? "";
+            var text = await Task.Run(() => session.ReadResult(entry.Id)) ?? "";
+            if (version != readVersion) return;
+            SavedText = text;
             Opened = SavedText.Length > 0 ? entry : null;
             HistoryMessage = Opened == null ? "Result unavailable." : "";
         }
-        catch (StorageException) { HistoryMessage = "Couldn’t open the saved result."; }
+        catch (StorageException)
+        {
+            if (version != readVersion) return;
+            failedRead = entry;
+            HistoryMessage = "Couldn’t open the saved result. Check local storage and try again.";
+        }
         finally { Busy = false; Refresh(); }
     }
 

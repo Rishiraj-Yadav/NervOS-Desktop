@@ -26,10 +26,12 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         {
             SampleOpen = !SampleOpen;
             Notify(nameof(SampleOpen));
+            Notify(nameof(SampleAction));
         });
     }
 
     public Theme Theme { get; private set; }
+    public string SampleAction => SampleOpen ? "Close sample" : "Try offline sample";
     public bool SampleOpen { get; private set; }
     public bool Busy { get; private set; }
     public string Status { get; private set; } = "";

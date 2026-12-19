@@ -12,11 +12,11 @@ public sealed partial class WritingViewModel
         : "";
     public string DraftLabel => $"Editable text · {draft.Length:N0} / 20,000 characters";
 
-    public Task ImportDropAsync(System.Windows.IDataObject data) =>
+    public Task ImportDropAsync(System.Windows.IDataObject data, Func<bool>? confirmReplacement = null) =>
         data.GetData(System.Windows.DataFormats.FileDrop, false) is string[] files
-            ? ImportAsync(files) : Task.CompletedTask;
+            ? ImportAsync(files, confirmReplacement) : Task.CompletedTask;
 
-    public async Task ImportAsync(string[] paths)
+    public async Task ImportAsync(string[] paths, Func<bool>? confirmReplacement = null)
     {
         if (!Managing || !Editing) return;
         draftVersion++;
@@ -24,6 +24,12 @@ public sealed partial class WritingViewModel
         if (!AcceptsDocuments || paths.Length != 1)
         {
             Message = AcceptsDocuments ? "Choose one local PDF or TXT file." : "This agent accepts typed or pasted text only.";
+            Refresh();
+            return;
+        }
+        if ((HasDocument || draft.Length > 0) && confirmReplacement?.Invoke() != true)
+        {
+            Message = "Draft kept. Review it again before sending.";
             Refresh();
             return;
         }

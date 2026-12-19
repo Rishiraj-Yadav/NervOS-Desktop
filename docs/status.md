@@ -1,5 +1,7 @@
 # NervOS Desktop | Verified state
 
+**Phase 10 source redesign implemented and tested.** See [source evidence](#phase-10--wpf-interaction-redesign). The last packaged build is still the Phase 8 internal candidate.
+
 **Phase 8 complete · Internal candidate 0.1.0-rc.2.** The rebuilt installer includes Phase 7. T21 and T22 passed on two clean Windows 11 x64 profiles. All 102 automated tests passed. Live T10 remains pending by request. Unsigned, private testing only.
 
 | Stage | Evidence |
@@ -17,6 +19,39 @@
 | M6 · Phase 6 | [T21 and T22](testing.md) passed on the unsigned installer. Verified clean install, upgrade, recovery and both uninstall choices. |
 | Phase 7 | Home setup and draft navigation, template examples and shorter output choices, storage management links and About. Verified in the source build. |
 | Phase 8 | [T21 and T22](testing.md) passed on RC2, including the installed Phase 7 UI and direct upgrade from RC1. |
+
+## Phase 10 · WPF interaction redesign
+
+2026-12-19 · Windows 11 x64 build 26300, SDK 11.0.101. Local source over 20e8ca0 with the existing audit changes. Release NervOS.dll SHA-256 `4BFE7611F55B52FF044F2524EA716779F944D9F530F5FBC9392C56804658E68B`. Version remains 0.1.0-rc.2. The installer predates this work.
+
+The [updated interaction guide](ux.md) covers the new shell, metadata search, live dashboard, profile directory, review, filtered activity, saved output reader and settings. The existing session, SQLite schema, providers and single-worker limits remain in place. The dashboard counts all profiles and built-ins because readiness can change outside the app. It limits issue reminders to the latest finished task within 24 hours.
+
+- Baseline restore, Release build and full suite passed with 4 unit and 100 integration tests. Final Release build had zero warnings and errors. Final suite passed 4 unit and 102 integration cases with no failures or skips. Formatting and whitespace checks passed.
+- T01–T03, T05–T20 and T23–T24 have automated source coverage, including controlled providers, consent, file replacement refusal, read failure recovery, lifecycle races, keyboard navigation and restart. [New checks](testing.md#phase-10-ui-regression-procedure) exercise real WPF windows, synthetic profile identities, filters, keyboard search, draft protection, a full queue and saved selection. One focused run measured 245 ms to restore and index 10,000 synthetic tasks and 11 ms to match all 10,000 by filename in memory. The measurement excludes rendering. History refresh still loads all metadata.
+- Reviewed WPF client captures from 700 × 460 dark, 1000 × 660 light and 1440 × 900 light window requests. Screenshot dimensions exclude native chrome and may reflect work-area constraints. The separate DPI checks use both themes and system contrast resources at 100%, 150% and 200%. Normal button text uses a measured 4.5:1 minimum. High contrast checks the Windows brush mapping.
+- Corrections during development included a template naming collision, updating the keyboard and comparison journeys to enter New task from the directory, and a Results layout loop caused by scrollbar width changing the split threshold. Early captures timed out until the threshold used a stable width. A concurrent build retried a locked test assembly. Final checks ran sequentially.
+- No real user data, live provider traffic, physical monitor or Windows contrast changes, assistive technology session, manual native file picker success, installer work, signing or distribution. Live T10, Phase 9 qualification and packaged T04/T21/T22 remain separate. This evidence applies only to source.
+
+Local evidence is under `artifacts/phase10/` in `verified/` and `screenshots/`.
+
+~~~powershell
+dotnet restore NervOS.Desktop.slnx
+dotnet format NervOS.Desktop.slnx --no-restore
+dotnet build NervOS.Desktop.slnx -c Release --no-restore -v:q
+dotnet test NervOS.Desktop.slnx -c Release --no-build --logger trx --results-directory artifacts/phase10/verified
+dotnet format NervOS.Desktop.slnx --verify-no-changes --no-restore
+git diff --check
+~~~
+
+## Source review after RC2
+
+[Audit and next release](mvp-audit.md) covers the archived baseline and two subsequent source fixes. New regressions reproduced draft replacement and stale output after a failed read against the baseline. Both pass after the changes. The Windows Release build had zero errors and warnings. Four unit and 100 integration cases passed with zero skips. No new installer, signing, live provider traffic or clean-machine qualification. RC2 does not contain these fixes.
+
+~~~powershell
+dotnet build NervOS.Desktop.slnx -c Release --artifacts-path artifacts/mvp-audit/regression -v:q
+dotnet test NervOS.Desktop.slnx -c Release --artifacts-path artifacts/mvp-audit/regression --no-build --logger trx --results-directory artifacts/mvp-audit/tests
+dotnet format NervOS.Desktop.slnx --verify-no-changes --no-restore
+~~~
 
 ## Handoff
 

@@ -217,8 +217,39 @@ public sealed class QueueTests : IDisposable
         public void SaveProfile(AgentProfile profile) => inner.SaveProfile(profile);
         public void RemoveProfile(Guid id, int version) => inner.RemoveProfile(id, version);
         public List<Entry> History() => inner.History();
-        public string? Result(Guid id) => inner.Result(id);
+        public bool FailReads { get; set; }
+        public string? Result(Guid id) => FailReads ? throw new StorageException() : inner.Result(id);
         public void Delete(Guid id, bool history) => inner.Delete(id, history);
+    }
+
+    [Fact]
+    public async Task FailedResultReadClearsPreviousTextAndSelection()
+    {
+        await Connect();
+        var fault = new CommitBarrier(store, () => { });
+        var vm = new WritingViewModel(new WritingSession(fault, new WindowsCredentials(root), cloud));
+        foreach (var input in new[] { "one", "two" })
+        {
+            var submission = Submit(input);
+            (await cloud.Next()).Finish();
+            Assert.Equal(Failure.None, (await submission).Failure);
+        }
+        await vm.Reload();
+        await vm.OpenAsync(vm.Results.First());
+        Assert.True(vm.ShowingResult);
+        fault.FailReads = true;
+        await vm.OpenAsync(vm.Results.Last());
+        Assert.NotEmpty(vm.HistoryMessage);
+        Assert.False(vm.ShowingResult);
+        Assert.Empty(vm.SavedText);
+        vm.Copy(nameof(vm.SavedText), _ => Assert.Fail("Stale copy"));
+        Assert.True(vm.CanRetryRead);
+        fault.FailReads = false;
+        await vm.RetryReadAsync();
+        Assert.False(vm.CanRetryRead);
+        Assert.Equal(vm.Results.Last().Id, vm.Opened?.Id);
+        await vm.OpenAsync(vm.Results.Last());
+        Assert.Equal(vm.Results.Last().Id, vm.Opened?.Id);
     }
 
     [Fact]

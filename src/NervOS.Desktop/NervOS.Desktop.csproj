@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <ApplicationIcon>NervOS.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <AssemblyName>NervOS</AssemblyName>
@@ -9,6 +10,7 @@
     <RootNamespace>NervOS.Desktop</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="NervOS.ico" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <InternalsVisibleTo Include="NervOS.IntegrationTests" />
     <ProjectReference Include="../NervOS.Application/NervOS.Application.csproj" />

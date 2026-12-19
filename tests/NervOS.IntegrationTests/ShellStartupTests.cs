@@ -155,7 +155,9 @@ public sealed class ShellStartupTests : IDisposable
             ((SelectionItemPattern)Find(name)!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         }
         await Select("My Agents");
+        await Invoke("New task");
         await Until(() => Find("Choose file") != null);
+        await Invoke("← My Agents");
         await Invoke("New agent");
         await Invoke("Save agent");
         await Until(() => Find("Enter a name of 1 to 80 characters.") != null);
@@ -285,7 +287,10 @@ public sealed class ShellStartupTests : IDisposable
         Assert.Equal(beforeSample, File.ReadAllBytes(database));
         Assert.False(File.Exists(database + "-wal"));
         Find("Home")!.SetFocus();
-        await Key(0x28, "Review request");
+        await Key(0x28, "New task");
+        ((InvokePattern)Find("New task")!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        await Until(() => Find("Review request") != null);
+        Find("My Agents")!.SetFocus();
         await Key(0x28, "No task activity");
         await Key(0x28, "No saved results");
         await Key(0x28, "Use dark theme");

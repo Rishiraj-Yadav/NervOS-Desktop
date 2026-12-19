@@ -28,6 +28,13 @@ public sealed class CandidateAccessibilityTests
         }
     }
 
+    internal static double Contrast(Color a, Color b)
+    {
+        static double Linear(double x) => x <= .04045 ? x / 12.92 : Math.Pow((x + .055) / 1.055, 2.4);
+        static double L(Color c) => .2126 * Linear(c.R / 255d) + .7152 * Linear(c.G / 255d) + .0722 * Linear(c.B / 255d);
+        return (Math.Max(L(a), L(b)) + .05) / (Math.Min(L(a), L(b)) + .05);
+    }
+
     [Theory]
     [InlineData(1.0)]
     [InlineData(1.5)]
@@ -81,6 +88,13 @@ public sealed class CandidateAccessibilityTests
                             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Loaded);
                             if (tab == window.MyAgents)
                             {
+                                tabs.Measure(size);
+                                tabs.Arrange(new Rect(size));
+                                tabs.UpdateLayout();
+                                if (window.DirectoryPanel.Visibility == Visibility.Visible)
+                                    Visuals<Button>(tabs).First(b => b.Content as string == vm.TaskAction)
+                                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                Assert.Equal(Visibility.Visible, window.TaskPanel.Visibility);
                                 vm.Draft = "Synthetic review";
                                 vm.Prepare();
                                 Assert.True(vm.Reviewing);
@@ -106,7 +120,13 @@ public sealed class CandidateAccessibilityTests
                             {
                                 Assert.True(button.Focusable && button.IsTabStop);
                                 var text = Visuals<TextBlock>(button).First();
-                                Assert.Equal(((SolidColorBrush)tabs.Resources["OnAccent"]).Color, ((SolidColorBrush)text.Foreground).Color);
+                                var background = ((SolidColorBrush)button.Background).Color;
+                                var foreground = ((SolidColorBrush)text.Foreground).Color;
+                                Assert.Equal(((SolidColorBrush)button.Foreground).Color, foreground);
+                                if (background == ((SolidColorBrush)tabs.Resources["Accent"]).Color)
+                                    Assert.Equal(((SolidColorBrush)tabs.Resources["OnAccent"]).Color, foreground);
+                                if (background.A == 0) background = ((SolidColorBrush)tabs.Resources["Surface"]).Color;
+                                if (!contrast) Assert.True(Contrast(background, foreground) >= 4.5, $"Low text contrast on {tab.Header} {button.Content} {background} {foreground}");
                                 Assert.True(text.ActualWidth <= button.ActualWidth + 1, $"Clipped action on {tab.Header} at scale {scale}");
                             }
                         }

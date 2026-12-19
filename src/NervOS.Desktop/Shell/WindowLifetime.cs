@@ -15,15 +15,41 @@ public partial class MainWindow
     private bool allowClose;
     private Window? notice;
 
+    private void ThemeTray()
+    {
+        if (menu == null) return;
+        System.Drawing.Color Color(string key)
+        {
+            var color = ((System.Windows.Media.SolidColorBrush)Resources[key]).Color;
+            return System.Drawing.Color.FromArgb(color.R, color.G, color.B);
+        }
+        menu.BackColor = Color("Surface");
+        menu.ForeColor = Color("Ink");
+        menu.ShowImageMargin = false;
+        menu.Renderer = new TrayRenderer(Color("Tint"));
+    }
+
+    private sealed class TrayRenderer(System.Drawing.Color selected) : Forms.ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+        {
+            using var fill = new System.Drawing.SolidBrush(e.Item.Selected ? selected : e.Item.BackColor);
+            e.Graphics.FillRectangle(fill, new System.Drawing.Rectangle(System.Drawing.Point.Empty, e.Item.Size));
+        }
+    }
+
     internal void AttachTray()
     {
         menu = new Forms.ContextMenuStrip();
+        ThemeTray();
         menu.Items.Add("Open NervOS", null, (_, _) => Restore());
         menu.Items.Add("Cancel all", null, (_, _) => RequestCancelAll());
         menu.Items.Add("Quit NervOS", null, (_, _) => RequestQuit());
+        using var stream = System.Windows.Application.GetResourceStream(new Uri("/NervOS;component/NervOS.ico", UriKind.Relative)).Stream;
+        var mark = new System.Drawing.Icon(stream);
         tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = mark,
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -39,6 +65,7 @@ public partial class MainWindow
             Writing.ResultReady -= NotifyResult;
             notice?.Close();
             tray.Dispose();
+            mark.Dispose();
             menu.Dispose();
         };
     }
@@ -72,6 +99,9 @@ public partial class MainWindow
     {
         notice?.Close();
         var button = new Button { Content = text, Padding = new Thickness(16), FontSize = 15 };
+        button.Style = (Style)Resources[typeof(Button)];
+        button.Resources = Resources;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
         var area = SystemParameters.WorkArea;
         var banner = new Window
         {
@@ -96,16 +126,31 @@ public partial class MainWindow
         timer.Start();
     }
 
+    private int activationVersion;
+    private Guid? pendingResult;
+    private void ResumeActivation()
+    {
+        if (pendingResult is not Guid id || Writing.Busy || quitting) return;
+        pendingResult = null;
+        Dispatcher.InvokeAsync(async () => { if (!quitting && IsVisible) await ActivateResultAsync(id); });
+    }
+
     internal async Task ActivateResultAsync(Guid id)
     {
         Restore();
+        var version = ++activationVersion;
+        pendingResult = null;
         await Writing.Reload();
+        if (version != activationVersion || quitting) return;
+        if (Writing.Busy) { pendingResult = id; return; }
         var entry = Writing.Results.FirstOrDefault(e => e.Id == id);
         if (entry != null && Writing.Idle)
         {
+            ResetResults(this, new());
             Results.IsSelected = true;
+            version = activationVersion;
             await Writing.OpenAsync(entry);
-            if (Writing.Opened?.Id == id) return;
+            if (version != activationVersion || !Results.IsSelected || Writing.Opened?.Id == id) return;
         }
         Activity.IsSelected = true;
         Writing.ShowFallback();

@@ -225,6 +225,32 @@ public sealed class DocumentTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacementRequiresApprovalBeforeLosingEditedText()
+    {
+        var vm = await Start();
+        await vm.ImportAsync([Pdf()]);
+        vm.Draft += " Edited.";
+        var label = vm.SourceLabel;
+        var next = At("next.txt");
+        File.WriteAllText(next, "Second document");
+        vm.Prepare();
+        vm.Consent = true;
+        Assert.True(vm.CanSubmit);
+        await vm.ImportAsync([next]);
+        Assert.False(vm.CanSubmit);
+        var drop = new System.Windows.DataObject();
+        drop.SetData(System.Windows.DataFormats.FileDrop, new[] { next }, false);
+        await vm.ImportDropAsync(drop, () => false);
+        Assert.Equal(Lecture + " Edited.", vm.Draft);
+        Assert.Equal(label, vm.SourceLabel);
+        await vm.ImportDropAsync(drop, () => true);
+        Assert.Equal("Second document", vm.Draft);
+        Assert.Contains("next.txt", vm.SourceLabel);
+        Assert.False(vm.CanSubmit);
+        Assert.Equal(0, cloud.Submissions);
+    }
+
+    [Fact]
     public async Task InvalidFilesNeverReachProvider()
     {
         var vm = await Start();

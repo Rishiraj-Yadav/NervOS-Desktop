@@ -10,7 +10,7 @@ public sealed partial class WritingViewModel
     private string agentFilter = "All agents";
     private string stageFilter = "All states";
     public IReadOnlyList<string> AgentFilters { get; private set; } = ["All agents"];
-    public IReadOnlyList<string> StageFilters { get; } = ["All states", .. Enum.GetNames<Stage>()];
+    public IReadOnlyList<string> StageFilters { get; } = ["All states", "Active", "Needs attention", .. Enum.GetNames<Stage>()];
     public string AgentFilter
     {
         get => agentFilter;
@@ -22,17 +22,23 @@ public sealed partial class WritingViewModel
         set { if (value != null && value != stageFilter) { stageFilter = value; Refresh(); } }
     }
     public IEnumerable<Entry> Filtered => History.Where(e =>
-        (agentFilter == AgentFilters[0] || e.AgentName == agentFilter) &&
-        (stageFilter == StageFilters[0] || e.Stage.ToString() == stageFilter));
+        AgentMatches(e, agentFilter) &&
+        (stageFilter switch
+        {
+            "All states" => true,
+            "Active" => e.Active,
+            "Needs attention" => e.Stage is Stage.Interrupted or Stage.Failed,
+            _ => e.Stage.ToString() == stageFilter
+        }));
     public bool NoMatches => !EmptyHistory && !Filtered.Any();
     public int ActiveCount => session.ActiveCount;
     public bool Full => ActiveCount >= WritingSession.Capacity;
-    public string QueueSummary => Full ? $"Queue full · {ActiveCount} active. Wait or cancel a task in Activity." :
+    public string QueueSummary => Full ? $"Queue full · {ActiveCount} of 4. Wait or cancel a task in Activity." :
         $"{History.Count(e => e.Stage == Stage.Running)} running  ·  {History.Count(e => e.Stage == Stage.Queued)} queued  ·  " +
         $"{History.Count(e => e.Stage == Stage.Cancelling)} cancelling  ·  {WritingSession.Capacity} maximum";
-    public string NextPosition => Full ? QueueSummary : ActiveCount == 0 ? "Ready to run" : $"Next in queue · position {ActiveCount}";
+    public string NextPosition => Full ? QueueSummary : ActiveCount == 0 ? "Next to run · position 1" : $"Next in queue · position {ActiveCount}";
     public Entry? Latest => Results.FirstOrDefault();
-    public string RecentFailure => History.FirstOrDefault(e => e.Stage is Stage.Failed or Stage.Interrupted) is { } e
+    public string RecentFailure => Issue is { } e
         ? $"Last issue · {e.AgentName} · {Explain(e.Failure)}" : "";
     public string Timeline { get; private set; } = "";
 
@@ -44,21 +50,35 @@ public sealed partial class WritingViewModel
         Refresh();
     }
 
+    private int inspection;
+    public Guid? Inspected { get; private set; }
+    public void CloseTimeline()
+    {
+        inspection++;
+        Inspected = null;
+        Timeline = "";
+        Refresh();
+    }
+
     public async Task InspectAsync(Entry entry)
     {
+        var version = ++inspection;
         try
         {
             var events = await Task.Run(() => session.Events(entry.Id));
+            if (version != inspection) return;
             if (events.Count == 0) Timeline = "Task unavailable.";
             else
             {
                 var elapsed = (entry.Active ? DateTime.UtcNow : events[^1].AtUtc) - events[0].AtUtc;
                 Timeline = $"{entry.AgentName} · {elapsed.TotalSeconds:F1} seconds\n" +
                     string.Join("\n", events.Select(e => $"{e.AtUtc.ToLocalTime():G} · {e.Stage}")) +
-                    (entry.Failure == Failure.None ? "" : "\n" + Explain(entry.Failure));
+                    (entry.Failure == Failure.None ? "" : "\n" + Explain(entry.Failure)) + (entry.Stage == Stage.Interrupted ? "\nThis request may have reached the provider. Check before running again." : "");
             }
         }
         catch (StorageException) { Timeline = Explain(Failure.Storage); }
+        if (version != inspection) return;
+        Inspected = entry.Id;
         Refresh();
     }
 

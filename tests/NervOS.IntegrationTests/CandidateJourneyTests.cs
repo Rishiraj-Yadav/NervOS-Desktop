@@ -356,6 +356,10 @@ public sealed class CandidateJourneyTests(ITestOutputHelper evidence) : IDisposa
         {
             await vm.ConnectAsync(Key, false);
             shell.MyAgents.IsSelected = true;
+            shell.UpdateLayout();
+            CandidateAccessibilityTests.Visuals<Button>(shell).First(b => b.Content as string == "New task")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(shell.TaskPanel.IsVisible);
             cloud.Response.SetResult(new(Failure.None, "Synthetic rewrite"));
             await Approve(vm, "Synthetic original");
             shell.UpdateLayout();
