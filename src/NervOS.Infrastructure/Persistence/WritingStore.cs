@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NervOS.Application.Ports;
@@ -6,7 +7,7 @@ using NervOS.Core.Writing;
 
 namespace NervOS.Infrastructure.Persistence;
 
-public sealed class WritingStore(string root) : IWritingStore
+public sealed class WritingStore(string root) : IWritingStore, IConnectedStore, ITemplateStore
 {
     private T WithContext<T>(Func<PreferencesContext, T> action)
     {
@@ -16,7 +17,7 @@ public sealed class WritingStore(string root) : IWritingStore
             using var db = SqlitePreferences.Context(connection);
             return action(db);
         }
-        catch (Exception e) when (e is SqliteException or DbUpdateException or IOException or
+        catch (Exception e) when (e is JsonException or SqliteException or DbUpdateException or IOException or
             InvalidOperationException or FormatException or InvalidCastException or UnauthorizedAccessException)
         {
             throw new StorageException();
@@ -51,6 +52,27 @@ public sealed class WritingStore(string root) : IWritingStore
 
     public bool LocalOnly() => WithContext(db => db.Preferences.Single(p => p.Id == 1).LocalOnly);
 
+    public Limits Limits() => WithContext(db =>
+    {
+        var json = db.Preferences.Single().LimitsJson;
+        if (json == null) return new Limits();
+        return JsonSerializer.Deserialize<Limits>(json) is { Valid: true } limits ? limits : throw new StorageException();
+    });
+
+    public void SetLimits(Limits value) => WithContext(db =>
+    {
+        if (!value.Valid) throw new ArgumentException(nameof(value));
+        db.Preferences.Single().LimitsJson = JsonSerializer.Serialize(value);
+        return db.SaveChanges();
+    });
+
+    public List<Usage> Month(DateOnly day) => WithContext(db =>
+    {
+        var start = day.AddDays(1 - day.Day);
+        var end = start.AddMonths(1);
+        return db.UsageDays.AsNoTracking().Where(u => u.Day >= start && u.Day < end).ToList();
+    });
+
     public DesktopOptions Options() => WithContext(db => db.Preferences
         .Select(p => new DesktopOptions(p.QuitOnClose, p.MuteNotifications, p.TrayExplained)).Single());
 
@@ -75,13 +97,51 @@ public sealed class WritingStore(string root) : IWritingStore
     public List<AgentProfile> Profiles() => WithContext(db => db.Agents.AsNoTracking().OrderBy(a => a.Name)
         .Select(a => new AgentProfile(a.Id, a.Name, a.Description, a.Instructions,
             new Destination(a.Provider, a.Model, a.Digest), a.Enabled, a.Version,
-            DateTime.SpecifyKind(a.CreatedUtc, DateTimeKind.Utc), DateTime.SpecifyKind(a.UpdatedUtc, DateTimeKind.Utc), a.AllowDocuments)).ToList());
+            DateTime.SpecifyKind(a.CreatedUtc, DateTimeKind.Utc), DateTime.SpecifyKind(a.UpdatedUtc, DateTimeKind.Utc), a.AllowDocuments,
+            new AgentOptions(a.Icon, a.Blocked, a.DailyCalls, a.Seconds, a.DailyUsd, a.MonthlyUsd), ReadPackage(a.PackageJson), ReadBackup(a.PreviousJson))).ToList());
+
+    private sealed record BackupData(byte[] Manifest, string Purpose, string Instructions);
+
+    private static PackageBackup? ReadBackup(string? json)
+    {
+        if (json == null) return null;
+        var data = JsonSerializer.Deserialize<BackupData>(json) ?? throw new StorageException();
+        if (data.Manifest == null || data.Purpose == null || data.Instructions == null) throw new StorageException();
+        try { return new(AgentPackage.Decode(data.Manifest), data.Purpose, data.Instructions); }
+        catch (PackageException) { throw new StorageException(); }
+    }
+
+    public IReadOnlyList<AgentPackage> Templates() => WithContext(db => db.Templates.AsNoTracking()
+        .Select(row => row.Manifest).AsEnumerable().Select(json => ReadPackage(json)!).ToList().AsReadOnly());
+
+    public void AddTemplate(AgentPackage package) => WithContext(db =>
+    {
+        db.Add(new SavedTemplate { Id = Guid.NewGuid(), Manifest = System.Text.Encoding.UTF8.GetString(package.Encode()) });
+        return db.SaveChanges();
+    });
+
+    public void RemoveTemplate(AgentPackage package) => WithContext(db =>
+    {
+        var json = System.Text.Encoding.UTF8.GetString(package.Encode());
+        db.Remove(db.Templates.Single(row => row.Manifest == json));
+        return db.SaveChanges();
+    });
+
+    private static AgentPackage? ReadPackage(string? json)
+    {
+        if (json == null) return null;
+        try { return AgentPackage.Decode(System.Text.Encoding.UTF8.GetBytes(json)); }
+        catch (PackageException) { throw new StorageException(); }
+    }
 
     public void SaveProfile(AgentProfile profile) => WithContext(db =>
     {
         var row = new AgentRow
         {
             Id = profile.Id,
+            PreviousJson = profile.Previous is { } previous
+                ? JsonSerializer.Serialize(new BackupData(previous.Package.Encode(), previous.Purpose, previous.Instructions)) : null,
+            PackageJson = profile.Package == null ? null : System.Text.Encoding.UTF8.GetString(profile.Package.Encode()),
             Name = profile.Name,
             Description = profile.Description,
             Instructions = profile.Instructions,
@@ -90,6 +150,12 @@ public sealed class WritingStore(string root) : IWritingStore
             Digest = profile.Target.Digest,
             Version = profile.Version,
             AllowDocuments = profile.AllowDocuments,
+            Icon = profile.Options.Icon,
+            Blocked = profile.Options.Blocked,
+            DailyCalls = profile.Options.DailyCalls,
+            Seconds = profile.Options.Seconds,
+            DailyUsd = profile.Options.DailyUsd,
+            MonthlyUsd = profile.Options.MonthlyUsd,
             Enabled = profile.Enabled,
             CreatedUtc = profile.CreatedUtc,
             UpdatedUtc = profile.UpdatedUtc
@@ -105,16 +171,20 @@ public sealed class WritingStore(string root) : IWritingStore
         return db.SaveChanges();
     });
 
-    public void Begin(Guid id, Guid reviewId, Connection connection, AgentProfile? agent = null, Template template = Template.Writing) => WithContext(db =>
+    public void Begin(Guid id, Guid reviewId, Connection connection, AgentProfile? agent = null, Template template = Template.Writing, StepTag? step = null) => WithContext(db =>
     {
         var task = new WritingTask
         {
             Id = id,
             ReviewId = reviewId,
+            RunId = step?.RunId,
+            StepNumber = step?.Number,
+            StepName = step?.Name,
             QueueOrder = (db.Tasks.Max(t => (long?)t.QueueOrder) ?? 0) + 1,
             Revision = connection.Revision,
             Agent = agent?.Name ?? template.Describe().Name,
             AgentId = agent?.Id,
+            BuiltInKey = agent == null ? AgentKeys.For(null, template) : null,
             AgentVersion = agent?.Version ?? 1,
             Digest = connection.Target.Digest,
             Provider = connection.Target.Provider,
@@ -124,6 +194,29 @@ public sealed class WritingStore(string root) : IWritingStore
         };
         db.Tasks.Add(task);
         Record(db, task, 1);
+        return db.SaveChanges();
+    });
+
+    public void BeginConnected(Guid id, Guid review, Guid pairing, Guid externalId, string name, string fingerprint) => WithContext(db =>
+    {
+        var task = new WritingTask
+        {
+            Id = id,
+            ReviewId = review,
+            Revision = pairing,
+            ExternalId = externalId,
+            Agent = name,
+            AgentVersion = 1,
+            Digest = fingerprint,
+            Provider = Provider.Connected,
+            Model = "Text task",
+            QueueOrder = (db.Tasks.Max(t => (long?)t.QueueOrder) ?? 0) + 1,
+            UpdatedUtc = DateTime.UtcNow,
+            Stage = Stage.Queued
+        };
+        db.Tasks.Add(task);
+        Record(db, task, 1);
+        TransitionTo(db, task, Stage.Running, Failure.None);
         return db.SaveChanges();
     });
 
@@ -154,10 +247,21 @@ public sealed class WritingStore(string root) : IWritingStore
         db.SaveChanges();
     }
 
-    public void Move(Guid id, Stage from, Stage to, Failure failure, string? result, string? sourceName = null) => WithContext(db =>
+    public void Move(Guid id, Stage from, Stage to, Failure failure, string? result, string? sourceName = null, Usage? usage = null) => WithContext(db =>
     {
         var task = db.Tasks.Single(t => t.Id == id && t.Stage == from);
         TransitionTo(db, task, to, failure);
+        if (usage != null)
+        {
+            var row = db.UsageDays.Find(usage.Day, usage.Agent);
+            if (row == null) db.UsageDays.Add(usage);
+            else db.Entry(row).CurrentValues.SetValues(usage);
+            if (to == Stage.Running)
+            {
+                var start = usage.Day.AddDays(1 - usage.Day.Day);
+                db.RemoveRange(db.UsageDays.Where(u => u.Day < start));
+            }
+        }
         if (to == Stage.Completed)
         {
             if (string.IsNullOrWhiteSpace(result)) throw new StorageException();
@@ -170,7 +274,7 @@ public sealed class WritingStore(string root) : IWritingStore
     public List<Entry> History() => WithContext(db => db.Tasks.AsNoTracking().OrderByDescending(t => t.UpdatedUtc)
         .Select(t => new Entry(t.Id, new Destination(t.Provider, t.Model, t.Digest),
             DateTime.SpecifyKind(t.UpdatedUtc, DateTimeKind.Utc), t.Stage, t.Failure, t.Result != null,
-            t.AgentId, t.Agent, t.AgentVersion, t.Result == null ? null : t.Result.SourceName, t.QueueOrder)).ToList());
+            t.AgentId, t.Agent, t.AgentVersion, t.Result == null ? null : t.Result.SourceName, t.QueueOrder, t.RunId, t.StepNumber, t.StepName, t.BuiltInKey, t.ExternalId)).ToList());
 
     public string? Result(Guid id) => WithContext(db =>
         db.Results.Where(r => r.TaskId == id).Select(r => r.Text).SingleOrDefault());

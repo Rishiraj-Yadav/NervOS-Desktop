@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
-using NervOS.Application.Writing;
 using NervOS.Core.Agents;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
@@ -26,7 +26,7 @@ public sealed class DocumentTests : IDisposable
     private async Task<WritingViewModel> Start(bool connect = true)
     {
         new SqlitePreferences(root).Open();
-        var session = new WritingSession(new WritingStore(root), new WindowsCredentials(root), cloud,
+        var session = new AgentEngine(new WritingStore(root), new WindowsCredentials(root), cloud,
             documents: connect ? files : new LocalDocuments());
         var vm = new WritingViewModel(session);
         await vm.InitializeAsync();
@@ -116,6 +116,8 @@ public sealed class DocumentTests : IDisposable
         var offline = await Start(false);
         var saved = Assert.Single(offline.Results);
         Assert.Equal("Study Buddy", saved.AgentName);
+        Assert.True(vm.HasExport(vm.Managed().Single(r => r.Name == saved.AgentName)));
+        Assert.False(offline.HasExport(offline.Managed().Single(r => r.Name == saved.AgentName)));
         Assert.Equal(Path.GetFileName(path), saved.SourceName);
         await offline.OpenAsync(saved);
         Assert.Equal(Notes, offline.SavedText);

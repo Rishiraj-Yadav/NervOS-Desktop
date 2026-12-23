@@ -56,11 +56,16 @@ public sealed partial class WritingViewModel
         ResetReview();
     }
 
+    private readonly Dictionary<string, string> recentExports = [];
+    public bool HasExport(AgentRow row) => recentExports.ContainsKey(row.Id);
+    public bool ShowExport(AgentRow row) => recentExports.TryGetValue(row.Id, out var path) && session.RevealExport(path);
+
     public async Task<ExportState> ExportAsync(bool saved, string? path, Func<bool> confirm)
     {
         if (Busy || path == null) return ExportState.Cancelled;
         var output = saved ? SavedText : Output;
         var entry = saved ? Opened : null;
+        var owner = entry == null ? Key(current) : Key(entry);
         Busy = true;
         Refresh();
         try
@@ -68,6 +73,7 @@ public sealed partial class WritingViewModel
             var result = await Task.Run(() => session.Export(path, output, entry, false));
             if (result == ExportState.Confirm)
                 result = confirm() ? await Task.Run(() => session.Export(path, output, entry, true)) : ExportState.Cancelled;
+            if (result == ExportState.Saved && (saved || !Unsaved)) recentExports[owner] = path;
             var feedback = result switch
             {
                 ExportState.Saved => "Export saved.",

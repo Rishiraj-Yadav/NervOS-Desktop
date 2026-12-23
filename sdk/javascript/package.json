@@ -1,0 +1,8 @@
+{
+  "name": "nervos-local-text",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "selfsigned": "^5.2.0" }
+}

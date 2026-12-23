@@ -1,8 +1,8 @@
 using System.IO;
 using System.Windows;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
 using NervOS.Application.Settings;
-using NervOS.Application.Writing;
 using NervOS.Desktop.Shell;
 using NervOS.Infrastructure;
 using NervOS.Infrastructure.Documents;
@@ -16,7 +16,9 @@ public partial class App : System.Windows.Application
 {
     private EventWaitHandle? activation;
     private RegisteredWaitHandle? listener;
+    private GmailClient? gmail;
     private CloudClient? cloud;
+    private McpClient? mcp;
     private OllamaClient? ollama;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -42,13 +44,16 @@ public partial class App : System.Windows.Application
             var theme = await appearance.LoadAsync();
             cloud = new CloudClient();
             ollama = new OllamaClient();
+            mcp = new McpClient();
+            gmail = isolated ? null : GmailClient.Create(root);
             var documents = new LocalDocuments(isolated ? root : null);
             var startup = new SignInShortcut(isolated ? Path.Combine(root, "Startup") :
                 Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.ProcessPath!);
-            var writing = new WritingViewModel(new WritingSession(new WritingStore(root),
-                new WindowsCredentials(root), cloud, ollama, documents), startup);
+            var writing = new WritingViewModel(new AgentEngine(new WritingStore(root),
+                new WindowsCredentials(root), cloud, ollama, documents, organizer: documents, mcp: mcp, onBattery: () => WindowsMonitor.OnBattery() == true,
+                gaming: WindowsMonitor.FullScreenGame, companion: new CompanionClient(), gmail: gmail), startup, isolated ? null : new LocalRegistrations(), documents);
             await writing.InitializeAsync();
-            var window = new MainWindow(new ShellViewModel(appearance, theme, writing));
+            var window = new MainWindow(new ShellViewModel(appearance, theme, writing), new WindowsMonitor());
             MainWindow = window;
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             window.Show();
@@ -77,6 +82,8 @@ public partial class App : System.Windows.Application
         activation?.Dispose();
         cloud?.Dispose();
         ollama?.Dispose();
+        gmail?.Dispose();
+        mcp?.Dispose();
         base.OnExit(e);
     }
 }

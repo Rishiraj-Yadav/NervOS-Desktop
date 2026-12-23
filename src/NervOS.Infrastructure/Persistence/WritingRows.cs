@@ -1,9 +1,18 @@
+using NervOS.Core.Agents;
 using NervOS.Core.Writing;
 
 namespace NervOS.Infrastructure.Persistence;
 
+internal sealed class SavedTemplate
+{
+    public Guid Id { get; set; }
+    public required string Manifest { get; set; }
+}
+
 internal sealed class AgentRow
 {
+    public string? PreviousJson { get; set; }
+    public string? PackageJson { get; set; }
     public Guid Id { get; set; }
     public required string Name { get; set; }
     public required string Description { get; set; }
@@ -12,6 +21,12 @@ internal sealed class AgentRow
     public required string Model { get; set; }
     public string? Digest { get; set; }
     public bool AllowDocuments { get; set; }
+    public ProfileIcon Icon { get; set; }
+    public BlockedTools Blocked { get; set; }
+    public int DailyCalls { get; set; }
+    public int Seconds { get; set; }
+    public decimal DailyUsd { get; set; }
+    public decimal MonthlyUsd { get; set; }
     public bool Enabled { get; set; }
     public int Version { get; set; }
     public DateTime CreatedUtc { get; set; }
@@ -32,8 +47,13 @@ internal sealed class WritingTask
     public long QueueOrder { get; set; }
     public Guid Id { get; set; }
     public Guid ReviewId { get; set; }
+    public Guid? ExternalId { get; set; }
+    public Guid? RunId { get; set; }
+    public int? StepNumber { get; set; }
+    public string? StepName { get; set; }
     public Guid Revision { get; set; }
     public string Agent { get; set; } = "Writing Assistant";
+    public string? BuiltInKey { get; set; }
     public Guid? AgentId { get; set; }
     public int AgentVersion { get; set; } = 1;
     public string? Digest { get; set; }

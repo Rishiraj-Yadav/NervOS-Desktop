@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "6bdd15c7-1a71-4b4f-8c1a-5e278f109903",
+  "version": "1.2.0",
+  "name": "Reading notes",
+  "purpose": "Turn a passage into key ideas, questions and a short glossary.",
+  "instructions": "Use only the supplied passage. Write three key ideas, explain up to five terms, then give two review questions with a separate answer key. Flag any facts missing from the text.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "documents",
+    "text.statistics",
+    "files.metadata",
+    "documents.extract"
+  ]
+}

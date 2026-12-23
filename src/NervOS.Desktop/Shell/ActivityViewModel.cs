@@ -1,5 +1,4 @@
 using NervOS.Application.Ports;
-using NervOS.Application.Writing;
 using NervOS.Core.Writing;
 
 namespace NervOS.Desktop.Shell;
@@ -10,7 +9,10 @@ public sealed partial class WritingViewModel
     private string agentFilter = "All agents";
     private string stageFilter = "All states";
     public IReadOnlyList<string> AgentFilters { get; private set; } = ["All agents"];
-    public IReadOnlyList<string> StageFilters { get; } = ["All states", "Active", "Needs attention", .. Enum.GetNames<Stage>()];
+    public int AttentionCount => History.Count(e => e.Stage is Stage.Failed or Stage.Interrupted);
+    public int CompletedToday => History.Count(FinishedToday);
+    private static bool FinishedToday(Entry entry) => entry.Stage == Stage.Completed && entry.UpdatedUtc.ToLocalTime().Date == DateTime.Today;
+    public IReadOnlyList<string> StageFilters { get; } = ["All states", "Active", "Needs attention", "Completed today", "Paused", .. Enum.GetNames<Stage>()];
     public string AgentFilter
     {
         get => agentFilter;
@@ -27,19 +29,23 @@ public sealed partial class WritingViewModel
         {
             "All states" => true,
             "Active" => e.Active,
+            "Completed today" => FinishedToday(e),
+            "Paused" => e.Hold != null,
             "Needs attention" => e.Stage is Stage.Interrupted or Stage.Failed,
             _ => e.Stage.ToString() == stageFilter
         }));
     public bool NoMatches => !EmptyHistory && !Filtered.Any();
-    public int ActiveCount => session.ActiveCount;
-    public bool Full => ActiveCount >= WritingSession.Capacity;
-    public string QueueSummary => Full ? $"Queue full · {ActiveCount} of 4. Wait or cancel a task in Activity." :
+    public bool NativeSending => session.Tasks.ActiveCount > 0;
+    public int ActiveCount => session.Tasks.ActiveCount + (session.Companion.Running ? 1 : 0);
+    public bool Full => ActiveCount >= session.Tasks.Capacity;
+    public string QueueSummary => AppRunning ? $"Connected app active · {Queued} native tasks waiting" : Full ? $"Queue full · {ActiveCount} of {session.Tasks.Capacity}. Wait or cancel a task in Activity." :
         $"{History.Count(e => e.Stage == Stage.Running)} running  ·  {History.Count(e => e.Stage == Stage.Queued)} queued  ·  " +
-        $"{History.Count(e => e.Stage == Stage.Cancelling)} cancelling  ·  {WritingSession.Capacity} maximum";
-    public string NextPosition => Full ? QueueSummary : ActiveCount == 0 ? "Next to run · position 1" : $"Next in queue · position {ActiveCount}";
+        $"{History.Count(e => e.Stage == Stage.Cancelling)} cancelling  ·  {session.Tasks.Capacity} maximum";
+    public string NextPosition => Full ? QueueSummary : session.Registry.Resolve(Key(current), Target)?.HoldReason != null ? "Will wait while paused" :
+        $"Eligible queue position {History.Count(e => e.Stage == Stage.Queued && e.Hold == null) + 1}";
     public Entry? Latest => Results.FirstOrDefault();
     public string RecentFailure => Issue is { } e
-        ? $"Last issue · {e.AgentName} · {Explain(e.Failure)}" : "";
+        ? $"Last issue · {e.AgentName} · {(e.Connected ? e.Status : Explain(e.Failure))}" : "";
     public string Timeline { get; private set; } = "";
 
     public void ShowFallback()
@@ -84,9 +90,14 @@ public sealed partial class WritingViewModel
 
     public async Task CancelAsync(Guid? id = null)
     {
+        if (id is Guid task && History.Any(e => e.Id == task && e.Connected))
+        {
+            await RequestAppCancelAsync(task);
+            return;
+        }
         HistoryMessage = "Cancellation requested. A sent request may still be processed or billed.";
         Refresh();
-        await Task.Run(() => session.Cancel(id));
+        await Task.Run(() => session.Tasks.Cancel(id));
         await Reload();
     }
 
@@ -98,8 +109,7 @@ public sealed partial class WritingViewModel
             Refresh();
             return;
         }
-        var choice = Choices.FirstOrDefault(c => entry.AgentId != null ? c.Agent?.Id == entry.AgentId :
-            c.Agent == null && c.ToString() == entry.AgentName);
+        var choice = Choices.FirstOrDefault(c => Key(c) == Key(entry));
         DiscardReview();
         if (choice != null)
         {
@@ -152,14 +162,19 @@ public sealed partial class WritingViewModel
     public event Action<Guid>? ResultReady;
     public async Task SuspendAsync()
     {
+        ClearMail(true);
         DiscardReview();
         check?.Cancel();
-        await Task.Run(session.Suspend);
+        ResetPlan();
+        ToolText = ToolMessage = ToolOutput = CenterMessage = "";
+        NetworkConsent = false;
+        if (CanDisconnectApp) DisconnectCompanion();
+        await Task.Run(session.Tasks.Suspend);
         await Reload();
     }
     public Task<bool> StopAsync(TimeSpan timeout)
     {
         check?.Cancel();
-        return session.StopAsync(timeout);
+        return session.Tasks.StopAsync(timeout);
     }
 }

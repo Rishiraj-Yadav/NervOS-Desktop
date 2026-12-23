@@ -4,8 +4,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using NervOS.Application.Engine;
 using NervOS.Application.Settings;
-using NervOS.Application.Writing;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
 using NervOS.Infrastructure.Documents;
@@ -26,7 +26,7 @@ public sealed class RedesignTests(Xunit.Abstractions.ITestOutputHelper output)
         var appearance = new Appearance(new SqlitePreferences(root));
         var theme = await appearance.LoadAsync();
         var cloud = new ControlledCloud();
-        var vm = new WritingViewModel(new WritingSession(new WritingStore(root), new WindowsCredentials(root), cloud));
+        var vm = new WritingViewModel(new AgentEngine(new WritingStore(root), new WindowsCredentials(root), cloud));
         using (var db = SqlitePreferences.Connect(Path.Combine(root, "Data", "nervos.db"), Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite))
         using (var command = db.CreateCommand())
         {
@@ -69,7 +69,14 @@ public sealed class RedesignTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.Equal(10000, vm.VisibleResults.Count());
             Assert.Equal(0, cloud.Submissions + cloud.Checks);
         }
-        finally { window.EndSession(); window.Close(); Directory.Delete(root, true); }
+        finally
+        {
+            window.EndSession();
+            window.Close();
+            // Closed detaches queue events. Drain pending serialized reads before deleting the fixture.
+            await vm.Reload();
+            Directory.Delete(root, true);
+        }
     });
 
     [Fact]
@@ -80,7 +87,7 @@ public sealed class RedesignTests(Xunit.Abstractions.ITestOutputHelper output)
         var appearance = new Appearance(prefs);
         var cloud = new ControlledCloud();
         var theme = await appearance.LoadAsync();
-        var vm = new WritingViewModel(new WritingSession(new WritingStore(root), new WindowsCredentials(root), cloud, documents: new LocalDocuments(root)));
+        var vm = new WritingViewModel(new AgentEngine(new WritingStore(root), new WindowsCredentials(root), cloud, documents: new LocalDocuments(root)));
         await vm.InitializeAsync();
         var shell = new ShellViewModel(appearance, theme, vm);
         var window = new MainWindow(shell);
@@ -171,7 +178,15 @@ public sealed class RedesignTests(Xunit.Abstractions.ITestOutputHelper output)
             KeyPress(Key.Up);
             KeyPress(Key.Enter);
             await Layout();
-            Assert.True(window.DetailPanel.IsVisible);
+            Assert.True(window.ProfilePanel.IsVisible);
+            Assert.Equal(Core.Agents.AgentKeys.Study, Assert.IsType<WritingViewModel.AgentRow>(window.ProfilePanel.DataContext).Id);
+            window.ProfileBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Layout();
+            Assert.Equal("Study Buddy", search.Text);
+            Assert.True(search.IsKeyboardFocused);
+            KeyPress(Key.Enter);
+            await Layout();
+            Assert.True(window.ProfilePanel.IsVisible);
             Assert.Equal("Preserve this draft", vm.Draft);
             search.Focus();
             search.Text = "not found";
@@ -222,6 +237,13 @@ public sealed class RedesignTests(Xunit.Abstractions.ITestOutputHelper output)
             await Task.WhenAll(held);
             Assert.Equal(4, cloud.Submissions);
         }
-        finally { window.EndSession(); window.Close(); Directory.Delete(root, true); }
+        finally
+        {
+            window.EndSession();
+            window.Close();
+            // Closed detaches queue events. Drain pending serialized reads before deleting the fixture.
+            await vm.Reload();
+            Directory.Delete(root, true);
+        }
     });
 }

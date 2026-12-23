@@ -148,7 +148,8 @@ public sealed class OllamaClient : ILocalModels, IDisposable
             if (message.GetProperty("role").GetString() != "assistant" || message.TryGetProperty("tool_calls", out _))
                 return new(Failure.Malformed);
             var text = message.GetProperty("content").GetString();
-            return string.IsNullOrWhiteSpace(text) ? new(Failure.Empty) : new(Failure.None, text);
+            var usage = new Tokens(CloudClient.Count(answer, "prompt_eval_count"), CloudClient.Count(answer, "eval_count"));
+            return string.IsNullOrWhiteSpace(text) ? new(Failure.Empty, usage: usage) : new(Failure.None, text, usage: usage);
         }
         catch (Blocked e) { return new(e.Failure); }
         catch (OperationCanceledException) { return new(token.IsCancellationRequested ? Failure.Cancelled : Failure.Timeout); }

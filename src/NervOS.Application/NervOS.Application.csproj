@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Catalog/*.nervos" LogicalName="Catalog.%(Filename).nervos" />
     <ProjectReference Include="../NervOS.Core/NervOS.Core.csproj" />
   </ItemGroup>
 </Project>

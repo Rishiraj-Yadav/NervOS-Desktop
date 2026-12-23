@@ -18,5 +18,7 @@ artifacts/
 **/[s]ecrets/
 private/
 *.local.json
+google-desktop.json
+client_secret*.json
 *.local.toml
 *.vs/

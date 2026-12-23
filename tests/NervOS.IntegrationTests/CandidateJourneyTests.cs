@@ -3,9 +3,9 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Data.Sqlite;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
 using NervOS.Application.Settings;
-using NervOS.Application.Writing;
 using NervOS.Core.Agents;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
@@ -30,7 +30,7 @@ public sealed class CandidateJourneyTests(ITestOutputHelper evidence) : IDisposa
     private string At(string name) => Path.Combine(root, name);
     public void Dispose() => Directory.Delete(root, true);
 
-    private WritingViewModel Create() => new(new WritingSession(new WritingStore(root),
+    private WritingViewModel Create() => new(new AgentEngine(new WritingStore(root),
         new WindowsCredentials(root), cloud, documents: new LocalDocuments(root)));
 
     private static Task Approve(WritingViewModel vm, string text)
@@ -170,7 +170,9 @@ public sealed class CandidateJourneyTests(ITestOutputHelper evidence) : IDisposa
             await Press("Customize a copy");
             Assert.True(vm.EditorOpen);
             Assert.Equal(Review.Instructions, vm.Prompt);
+            Assert.True(vm.CopyWithDraft);
             vm.CloseEditor();
+            Assert.Equal(Lecture, vm.Draft);
             window.Settings.IsSelected = true;
             await Press("Manage history");
             Assert.True(window.Activity.IsSelected);

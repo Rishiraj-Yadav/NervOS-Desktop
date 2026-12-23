@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "5cc6449f-cc45-4a3d-9903-bb2da14b1000",
+  "version": "1.0.0",
+  "name": "Clear reply",
+  "purpose": "Turn rough notes into a concise email.",
+  "instructions": "Write a concise reply in the language of the input. Keep names and commitments exactly as supplied. Include a subject line and a polite closing. Flag missing facts in brackets.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "text.statistics"
+  ]
+}

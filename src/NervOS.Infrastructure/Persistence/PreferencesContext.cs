@@ -1,20 +1,24 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using NervOS.Core.Settings;
+using NervOS.Core.Writing;
 
 namespace NervOS.Infrastructure.Persistence;
 
 internal sealed class PreferencesContext(DbContextOptions<PreferencesContext> options) : DbContext(options)
 {
+    public DbSet<Usage> UsageDays => Set<Usage>();
     public DbSet<Preference> Preferences => Set<Preference>();
     public DbSet<CloudConnection> Connections => Set<CloudConnection>();
     public DbSet<WritingTask> Tasks => Set<WritingTask>();
     public DbSet<WritingEvent> TaskEvents => Set<WritingEvent>();
     public DbSet<WritingResult> Results => Set<WritingResult>();
+    public DbSet<SavedTemplate> Templates => Set<SavedTemplate>();
     public DbSet<AgentRow> Agents => Set<AgentRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Usage>().HasKey(u => new { u.Day, u.Agent });
         var row = modelBuilder.Entity<Preference>();
         row.Property(p => p.Id).ValueGeneratedNever();
         row.Property(p => p.Theme).HasConversion<string>();
@@ -40,6 +44,7 @@ internal sealed class PreferencesContext(DbContextOptions<PreferencesContext> op
 internal sealed class Preference
 {
     public int Id { get; set; }
+    public string? LimitsJson { get; set; }
     public Theme Theme { get; set; }
     public bool LocalOnly { get; set; }
     public bool QuitOnClose { get; set; }

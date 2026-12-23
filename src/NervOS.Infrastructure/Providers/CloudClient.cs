@@ -102,7 +102,16 @@ public sealed class CloudClient : ICloud, IDisposable
                     : root.GetProperty("id").GetString() == target.Model;
                 return new(available ? Failure.None : Failure.ModelUnavailable);
             }
-            return gemini ? Gemini(root) : OpenAI(root);
+            var reply = gemini ? Gemini(root) : OpenAI(root);
+            if (!root.TryGetProperty(gemini ? "usageMetadata" : "usage", out var usage)) return reply;
+            var input = Count(usage, gemini ? "promptTokenCount" : "input_tokens");
+            var output = Count(usage, gemini ? "candidatesTokenCount" : "output_tokens");
+            if (gemini && usage.ValueKind == JsonValueKind.Object && usage.TryGetProperty("thoughtsTokenCount", out _))
+            {
+                var total = (long?)output + Count(usage, "thoughtsTokenCount");
+                output = total <= int.MaxValue ? (int?)total : null;
+            }
+            return new(reply.Failure, reply.Text, usage: new(input, output));
         }
         catch (OperationCanceledException) { return new(token.IsCancellationRequested ? Failure.Cancelled : Failure.Timeout); }
         catch (Exception e) when (e is HttpRequestException or IOException)
@@ -115,6 +124,10 @@ public sealed class CloudClient : ICloud, IDisposable
             return new(check ? Failure.Unavailable : Failure.Malformed);
         }
     }
+
+    internal static int? Count(JsonElement usage, string name) =>
+        usage.ValueKind == JsonValueKind.Object && usage.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) && count >= 0 ? count : null;
 
     private static Reply Gemini(JsonElement root)
     {

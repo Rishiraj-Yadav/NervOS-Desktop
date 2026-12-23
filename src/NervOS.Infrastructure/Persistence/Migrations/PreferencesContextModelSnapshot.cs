@@ -17,6 +17,40 @@ namespace NervOS.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("NervOS.Core.Writing.Usage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Agent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Calls")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Input")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MissingInput")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MissingOutput")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Output")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UnknownCost")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Usd")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Day", "Agent");
+
+                    b.ToTable("UsageDays");
+                });
+
             modelBuilder.Entity("NervOS.Infrastructure.Persistence.AgentRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -26,7 +60,16 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("AllowDocuments")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Blocked")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DailyCalls")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("DailyUsd")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Description")
@@ -39,6 +82,9 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Icon")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Instructions")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -47,11 +93,23 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal>("MonthlyUsd")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PackageJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Provider")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Seconds")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("UpdatedUtc")
@@ -97,6 +155,9 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LimitsJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("LocalOnly")
                         .HasColumnType("INTEGER");
 
@@ -127,6 +188,21 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                             Theme = "Light",
                             TrayExplained = false
                         });
+                });
+
+            modelBuilder.Entity("NervOS.Infrastructure.Persistence.SavedTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Manifest")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Templates");
                 });
 
             modelBuilder.Entity("NervOS.Infrastructure.Persistence.WritingEvent", b =>
@@ -186,7 +262,13 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(1);
 
+                    b.Property<string>("BuiltInKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Digest")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ExternalId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Failure")
@@ -208,8 +290,17 @@ namespace NervOS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Revision")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Stage")
                         .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StepName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("StepNumber")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("UpdatedUtc")

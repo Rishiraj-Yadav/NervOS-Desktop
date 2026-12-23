@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "5cc6449f-cc45-4a3d-9903-bb2da14b1004",
+  "version": "1.0.0",
+  "name": "Plain language",
+  "purpose": "Explain technical writing to a general reader.",
+  "instructions": "Rewrite the text for a first-time reader. Explain technical terms as they appear. Preserve qualifications and numbers. End with one sentence summarizing the main point.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "text.statistics"
+  ]
+}

@@ -2,6 +2,20 @@
 
 A Windows 11 x64 MVP for creating reusable assistants, reviewing what goes to a model and managing the resulting tasks and outputs.
 
+**Source build · Plugins.** [Connect Gmail and review excerpts with an agent](docs/plugins.md). Requires a registered Google Desktop client.
+
+**Source build · Remote agents.** [Connect a compatible remote text agent and revoke access](docs/remote-agents.md).
+
+**Source build · Guided workflows.** [Build your own steps or review a local code change](docs/workflows.md).
+
+**Source build · Offline templates.** [Browse six templates, update one copy or restore a previous version](docs/catalog.md).
+
+**Source build · Agent packages.** [Install or export a .nervos template](docs/packages.md). Try [Reading notes](samples/reading-notes.nervos) in My Agents → Install from file.
+
+**Source build · Local discovery.** [Find a compatible app or try JavaScript, LangChain and local HTTPS](docs/local-discovery.md).
+
+**Source build · Python agents.** [Run the Python Reading Helper or build your own agent](sdk/python/README.md). Pair it under My Agents → Connect app.
+
 **Phase 8 · Internal candidate 0.1.0-rc.2.** The [unsigned Windows installer](docs/release.md) includes the Phase 7 interface. See [current status](docs/status.md) for the verified installer path, hash and test results. Live offline Ollama verification remains pending. Private testing only.
 
 On Home, try the offline sample or open cloud or Ollama setup. Return to My Agents to resume a draft. Each built-in offers a default output and a shorter option. Customize a copy to save your own instructions. Settings shows local storage counts, management links and the running version.

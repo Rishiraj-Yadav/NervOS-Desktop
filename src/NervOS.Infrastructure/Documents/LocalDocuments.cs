@@ -8,7 +8,7 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace NervOS.Infrastructure.Documents;
 
-public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
+public sealed partial class LocalDocuments(string? isolatedRoot = null) : IDocuments
 {
     public const int MaxBytes = 10_000_000;
     public const int MaxPages = 50;
@@ -40,7 +40,7 @@ public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
         return info;
     }
 
-    private string ValidatePath(string path)
+    internal string ValidatePath(string path)
     {
         if (isolatedRoot != null && !path.StartsWith(isolatedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new IOException();
@@ -62,20 +62,31 @@ public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
         return Path.GetExtension(full).ToLowerInvariant();
     }
 
-    public DocumentInput Read(string path)
+    public DocumentInput Read(string path) => Import(path, false);
+    public DocumentInput Metadata(string path) => Import(path, true);
+
+    public DocumentInput ReadPatch(string path) => Import(path, false, true);
+
+    private DocumentInput Import(string path, bool metadataOnly, bool patch = false)
     {
+        var guidance = patch ? "Choose a local UTF-8 .diff or .patch file with up to 20,000 characters." : Unreadable;
         try
         {
             var extension = ValidatePath(path);
             var name = Path.GetFileName(path);
-            if (extension is not (".txt" or ".pdf") || name.Any(char.IsControl))
-                throw new DocumentException(Unreadable);
+            if ((patch ? extension is not (".diff" or ".patch") : extension is not (".txt" or ".pdf")) || name.Any(char.IsControl))
+                throw new DocumentException(guidance);
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var identity = Inspect(stream).Identity;
+            var info = Inspect(stream);
+            var identity = info.Identity;
+            if (patch && (info.Links != 1 || stream.Length > Review.MaxCharacters * 3 + 3)) throw new DocumentException(guidance);
             if (stream.Length > MaxBytes) throw new DocumentException("Choose a file no larger than 10 MB (10,000,000 bytes).");
+            if (metadataOnly) return new(name, stream.Length, "");
             var bytes = new byte[stream.Length];
             stream.ReadExactly(bytes);
-            var text = extension == ".txt" ? Decode(bytes) : Extract(bytes);
+            var text = extension == ".pdf" ? Extract(bytes) : Decode(bytes);
+            if (patch && (!Review.IsPlainText(text) || !Review.IsPlainText(name)))
+                throw new DocumentException(guidance);
             if (text.Length > Review.MaxCharacters) throw new DocumentException(TooLong);
             if (string.IsNullOrWhiteSpace(text) || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
                 throw new DocumentException("No usable text. Choose a text-based PDF or a UTF-8 TXT file without binary data.");
@@ -84,7 +95,7 @@ public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
             return new(name, bytes.Length, text);
         }
         catch (DocumentException) { throw; }
-        catch (Exception e) when (e is not OutOfMemoryException) { throw new DocumentException(Unreadable); }
+        catch (Exception e) when (e is not OutOfMemoryException) { throw new DocumentException(guidance); }
     }
 
     private static string Decode(ReadOnlySpan<byte> bytes)
@@ -119,6 +130,31 @@ public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
         return text.ToString();
     }
 
+    private readonly HashSet<string> exports = [];
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr ILCreateFromPathW(string path);
+    [DllImport("shell32.dll")]
+    private static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
+
+    public bool RevealExport(string path)
+    {
+        if (isolatedRoot != null || path.Length >= 260) return false;
+        lock (exports) if (!exports.Contains(PathKey(path))) return false;
+        try
+        {
+            if (ValidatePath(path) is not (".txt" or ".md") || !File.Exists(path)) return false;
+            var item = ILCreateFromPathW(path);
+            if (item == IntPtr.Zero) return false;
+            try { return SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0) == 0; }
+            finally { Marshal.FreeCoTaskMem(item); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     public ExportState Export(string path, string output, bool confirmed, bool requireNew)
     {
         string? temp = null;
@@ -147,6 +183,7 @@ public sealed class LocalDocuments(string? isolatedRoot = null) : IDocuments
             }
             File.Move(temp, path, overwrite: exists);
             temp = null;
+            lock (exports) exports.Add(PathKey(path));
             return ExportState.Saved;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

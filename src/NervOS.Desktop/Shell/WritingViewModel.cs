@@ -1,22 +1,22 @@
 using System.ComponentModel;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
-using NervOS.Application.Writing;
 using NervOS.Core.Agents;
 using NervOS.Core.Writing;
 
 namespace NervOS.Desktop.Shell;
 
-public sealed partial class WritingViewModel(WritingSession session, ISignIn? signIn = null) : INotifyPropertyChanged
+public sealed partial class WritingViewModel(IAgentEngine session, ISignIn? signIn = null, ILocalRegistrations? registrations = null, IPackageFiles? packageFiles = null) : INotifyPropertyChanged
 {
     private CancellationTokenSource? check;
     private Review? review;
     private string draft = "";
     private bool consent;
     private bool onPage;
-    private Action? queueChanged;
+    private Action<EngineEvent>? queueChanged;
     public void Detach()
     {
-        if (queueChanged != null) session.QueueChanged -= queueChanged;
+        if (queueChanged != null) session.Tasks.Changed -= queueChanged;
         queueChanged = null;
     }
     private Destination selected = Destination.Supported[0];
@@ -42,6 +42,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         set
         {
             if (draft == value || Busy) return;
+            justSaved = null;
             draft = value;
             draftVersion++;
             var reviewed = review != null;
@@ -49,7 +50,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
             Message = "";
             if (!reviewed)
             {
-                foreach (var property in new[] { nameof(Draft), nameof(DraftLabel), nameof(TaskAction), nameof(Message), nameof(Reviewing), nameof(Consent), nameof(CanSubmit) })
+                foreach (var property in new[] { nameof(SavedNotice), nameof(Draft), nameof(DraftLabel), nameof(TaskAction), nameof(Message), nameof(Reviewing), nameof(Consent), nameof(CanSubmit) })
                     PropertyChanged?.Invoke(this, new(property));
             }
             else Refresh();
@@ -66,11 +67,11 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         }
     }
 
-    public bool Ready => !ChangingPrivacy && current.Agent?.Enabled != false && Target != null && session.CanUse(Target);
-    public bool HasConnection => session.Connection != null;
-    public bool SameProvider => session.Connected && session.Connection?.Target.Provider == Selected.Provider;
-    public string Active => session.Connected ? $"Connected  ·  {session.Connection!.Target}" +
-        (session.Connection.Remember ? "  ·  Remembered" : "  ·  This session") : "No verified connection";
+    public bool Ready => !ChangingPrivacy && current.Agent?.Enabled != false && Target != null && session.Models.CanUse(Target);
+    public bool HasConnection => session.Models.Connection != null;
+    public bool SameProvider => session.Models.Connected && session.Models.Connection?.Target.Provider == Selected.Provider;
+    public string Active => session.Models.Connected ? $"Connected  ·  {session.Models.Connection!.Target}" +
+        (session.Models.Connection.Remember ? "  ·  Remembered" : "  ·  This session") : "No verified connection";
     public bool Busy { get; private set; }
     public bool Idle => !Busy;
     public bool Checking => check != null;
@@ -96,7 +97,12 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
     public bool EmptyResults => !Results.Any();
     public bool Unsaved { get; private set; }
 
-    private void Refresh() => PropertyChanged?.Invoke(this, new(null));
+    private void Refresh()
+    {
+        SyncRun();
+        SyncExternal();
+        PropertyChanged?.Invoke(this, new(null));
+    }
 
     public async Task InitializeAsync()
     {
@@ -106,11 +112,11 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         if (SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext ui)
         {
             Detach();
-            queueChanged = () => ui.Post(async _ => { if (queueChanged != null) await Reload(); }, null);
-            session.QueueChanged += queueChanged;
+            queueChanged = _ => ui.Post(async _ => { if (queueChanged != null) await Reload(); }, null);
+            session.Tasks.Changed += queueChanged;
         }
-        selected = Destination.Supported.FirstOrDefault(m => m == session.Connection?.Target) ?? selected;
-        builtInTarget = session.Connected ? selected : null;
+        selected = Destination.Supported.FirstOrDefault(m => m == session.Models.Connection?.Target) ?? selected;
+        builtInTarget = session.Models.Connected ? selected : null;
         RefreshProfiles(null);
         RefreshTargets();
         ConnectionMessage = Explain(state);
@@ -127,7 +133,21 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         await viewStateGate.WaitAsync();
         try
         {
-            History = await Task.Run(session.History);
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var snapshot = await Task.Run(() => (session.History(), session.Month(today)));
+            (History, usage, usageDay) = (snapshot.Item1, snapshot.Item2, today);
+            if (!ReferenceEquals(registered, session.Registry.Instances))
+            {
+                var selectedAgent = current;
+                var instances = session.Registry.Instances;
+                if (registered != null && registered.Where(x => !x.Connected).SequenceEqual(instances.Where(x => !x.Connected)))
+                    registered = instances;
+                else
+                {
+                    RefreshProfiles(selectedAgent.Agent?.Id);
+                    if (selectedAgent.Agent == null) current = selectedAgent;
+                }
+            }
             IndexHistory();
             if (StorageUnavailable) HistoryMessage = "";
             StorageUnavailable = false;
@@ -150,8 +170,8 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         {
             var target = Selected;
             var response = await Task.Run(() => key == null
-                ? session.TestExistingAsync(target, check.Token)
-                : session.ConnectAsync(target, key, remember, check.Token));
+                ? session.Models.TestExistingAsync(target, check.Token)
+                : session.Models.ConnectAsync(target, key, remember, check.Token));
             cloudChecked = response == Failure.None;
             if (response == Failure.None && builtInTarget?.Local != true) builtInTarget = target;
             ConnectionMessage = response == Failure.None ? "Model access verified." : Explain(response);
@@ -174,7 +194,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         Refresh();
         try
         {
-            await Task.Run(session.Disconnect);
+            await Task.Run(session.Models.Disconnect);
             ConnectionMessage = "Connection removed.";
         }
         catch (CredentialException) { ConnectionMessage = Explain(Failure.Credentials); }
@@ -184,7 +204,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
 
     private void DiscardReview()
     {
-        session.Discard();
+        session.Tasks.Discard();
         review = null;
         consent = false;
     }
@@ -199,7 +219,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
             Refresh();
             return;
         }
-        if (Ready) review = session.Prepare(draft, current.Agent, Target, current.Template, sourceName, Concise);
+        if (Ready) review = session.Tasks.Prepare(draft, current.Agent, Target, current.Template, sourceName, Concise);
         Message = current.Agent?.Enabled == false ? "Enable this agent before reviewing a task." :
             !Ready && LocalOnly && !Local ? "Local-only mode blocks cloud models. Choose a local model." :
             !Ready && Local ? "Check Ollama in Settings. If the model changed, edit the agent and select it again." :
@@ -235,7 +255,7 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         consent = false;
         Busy = true;
         Refresh();
-        var admission = await Task.Run(() => new { Completion = session.SubmitAsync(submitted, input, approved) });
+        var admission = await Task.Run(() => new { Completion = session.Tasks.SubmitAsync(submitted, input, approved) });
         Busy = false;
         if (admission.Completion.IsCompletedSuccessfully && admission.Completion.Result.TaskId == null)
         {
@@ -280,11 +300,36 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
         Refresh();
     }
 
+    public sealed record Turn(string Question, string Answer);
+    public IReadOnlyList<Turn> Conversation { get; private set; } = [];
+    public bool ChatPending { get; private set; }
+    public bool ChatReady => !ChatPending && Idle && !Unsaved;
+
+    public async Task SendChatAsync()
+    {
+        if (!CanSubmit || !ChatReady) return;
+        var question = ReviewedText;
+        var expected = draftVersion + 1;
+        ChatPending = true;
+        try
+        {
+            await SubmitAsync();
+            if (expected == draftVersion && onPage && !Unsaved && Output.Length > 0)
+            {
+                Conversation = [new Turn(question, Output), .. Conversation.Take(4)];
+                ClearComparison();
+            }
+        }
+        finally { ChatPending = false; Refresh(); }
+    }
+
     public void Navigate(bool writing)
     {
+        approvedStep = null;
         onPage = writing;
         if (!writing)
         {
+            Conversation = [];
             draftVersion++;
             Original = "";
             if (!Unsaved) Output = "";
@@ -377,6 +422,8 @@ public sealed partial class WritingViewModel(WritingSession session, ISignIn? si
     public static string Explain(Failure failure) => failure switch
     {
         Failure.None => "",
+        Failure.CallLimit => "Daily call limit reached. Check the agent’s Advanced settings and shared limits in System Monitor.",
+        Failure.Budget => "Cloud request blocked. Check agent and shared budgets. The request may exceed a limit, or prices or past costs may be missing in System Monitor.",
         Failure.QueueFull => "Queue full. Wait for a task to finish or cancel one in Activity, then review again.",
         Failure.LocalOnly => "Cloud access is blocked by local-only mode.",
         Failure.LocalUnavailable => "Cannot reach Ollama. Start it on 127.0.0.1:11434 and check again.",

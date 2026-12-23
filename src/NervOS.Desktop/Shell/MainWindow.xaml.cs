@@ -10,11 +10,12 @@ public partial class MainWindow : Window
 {
     private readonly ShellViewModel model;
 
-    public MainWindow(ShellViewModel model)
+    public MainWindow(ShellViewModel model, IResourceMonitor? monitor = null)
     {
         this.model = model;
         DataContext = model;
         InitializeComponent();
+        InitializeMonitor(monitor);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         ApplyTheme(SystemParameters.HighContrast);
@@ -104,8 +105,11 @@ public partial class MainWindow : Window
         activationVersion++;
         pendingResult = null;
         ApiKey?.Clear();
+        PairCode?.Clear();
+        if (Plugins != null && e.RemovedItems.Contains(Plugins)) Writing.ClearMail(true);
+        if (!MyAgents.IsSelected && CompanionPanel?.Visibility == Visibility.Visible) Writing.EditAppText();
         if (MyAgents.IsSelected) RefreshCards();
-        Writing.Navigate(MyAgents.IsSelected && TaskPanel?.Visibility == Visibility.Visible);
+        Writing.Navigate(MyAgents.IsSelected && (TaskPanel?.Visibility == Visibility.Visible || ChatPanel?.Visibility == Visibility.Visible));
         if (Tabs?.IsLoaded == true) Page.ScrollToTop();
     }
 
@@ -166,15 +170,43 @@ public partial class MainWindow : Window
         if (!CanSwitch()) return;
         StartWriting(sender, e);
         Writing.Edit(true, false);
+        Dispatcher.InvokeAsync(() => { if (SetupName.IsVisible) SetupName.Focus(); },
+            System.Windows.Threading.DispatcherPriority.Loaded);
     }
     private void DuplicateProfile(object sender, RoutedEventArgs e) => Writing.Edit(false, true);
+
+    private void Starter(object sender, RoutedEventArgs e)
+    {
+        if ((Writing.Prompt.Length > 0 || Writing.Purpose.Length > 0) &&
+            !Confirm("Replace the purpose and instructions with this example?")) return;
+        Writing.UseStarter(Enum.Parse<Core.Agents.Template>((string)((Button)sender).Tag));
+        SetupName.Focus();
+    }
+
+    private void EditorConnection(object sender, RoutedEventArgs e) =>
+        OpenSetup(Writing.LocalOnly || Writing.EditorTarget?.Local == true);
     private void EditProfile(object sender, RoutedEventArgs e) => Writing.Edit(false, false);
-    private void CloseEditor(object sender, RoutedEventArgs e) => Writing.CloseEditor();
-    private async void SaveProfile(object sender, RoutedEventArgs e) => await Writing.SaveAsync();
+    private void CloseEditor(object sender, RoutedEventArgs e)
+    {
+        var installing = Writing.Installing;
+        Writing.CloseEditor();
+        if (installing) DirectoryBack(sender, e);
+    }
+    private async void SaveProfile(object sender, RoutedEventArgs e)
+    {
+        if (Writing.CopyWithDraft && !Confirm("Save this copy and clear the current draft? The copy starts with an empty task. Cancel to keep editing.")) return;
+        await Writing.SaveAsync();
+        if (!TaskPanel.IsVisible) return;
+        if (Writing.EditorOpen) SetupError.BringIntoView();
+        else Page.ScrollToTop();
+    }
     private async void ToggleProfile(object sender, RoutedEventArgs e) => await Writing.UpdateProfileAsync(false);
     private async void RemoveProfile(object sender, RoutedEventArgs e)
     {
-        if (Confirm($"Remove {Writing.AgentTitle} and its instructions? Existing tasks and results will remain."))
+        var question = Writing.Current.Agent?.Package == null
+            ? $"Remove {Writing.AgentTitle} and its instructions? Existing tasks and results will remain."
+            : $"Remove this copy of {Writing.AgentTitle} and its instructions? Other copies, the original package file, tasks and results will remain.";
+        if (Confirm(question))
         {
             await Writing.UpdateProfileAsync(true);
             DirectoryBack(sender, e);
@@ -184,14 +216,15 @@ public partial class MainWindow : Window
     private bool ConfirmReplacement() =>
         Confirm("Replace your current draft with this file? Unsaved edits will be lost.");
 
+    private static Microsoft.Win32.OpenFileDialog DocumentPicker() => new()
+    {
+        Filter = "Text PDF or UTF-8 TXT|*.pdf;*.txt",
+        DereferenceLinks = false,
+        AddToRecent = false
+    };
     private async void ChooseDocument(object sender, RoutedEventArgs e)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Filter = "Text PDF or UTF-8 TXT|*.pdf;*.txt",
-            DereferenceLinks = false,
-            AddToRecent = false
-        };
+        var dialog = DocumentPicker();
         if (dialog.ShowDialog(this) == true) await Writing.ImportAsync([dialog.FileName], ConfirmReplacement);
         if (IsActive) ((Button)sender).Focus();
     }
@@ -236,6 +269,7 @@ public partial class MainWindow : Window
         Writing.Prepare();
         if (Writing.Reviewing) Dispatcher.InvokeAsync(() =>
         {
+            if (ChatPanel.IsVisible) { ChatApproval.BringIntoView(); return; }
             if (!ReviewPanel.IsVisible) return;
             if (ReviewPanel.ActualHeight < Page.ViewportHeight) ReviewPanel.BringIntoView();
             else ReviewTop.BringIntoView();

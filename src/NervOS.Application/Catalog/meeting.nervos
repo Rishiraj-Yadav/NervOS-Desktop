@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "5cc6449f-cc45-4a3d-9903-bb2da14b1001",
+  "version": "1.0.0",
+  "name": "Meeting follow-up",
+  "purpose": "Find decisions, owners and next steps in meeting notes.",
+  "instructions": "Separate confirmed decisions, actions and open questions. Include owners and dates only when stated. Use plain text and mark missing details as unassigned.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "documents",
+    "files.metadata",
+    "documents.extract"
+  ]
+}

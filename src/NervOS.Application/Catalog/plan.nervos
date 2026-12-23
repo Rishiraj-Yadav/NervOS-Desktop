@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "5cc6449f-cc45-4a3d-9903-bb2da14b1003",
+  "version": "1.0.0",
+  "name": "Project planner",
+  "purpose": "Organize a project brief into practical milestones.",
+  "instructions": "Turn the brief into milestones in dependency order. Give a clear next action for each milestone, call out assumptions and list open questions. Never invent budgets or deadlines.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "documents",
+    "documents.extract"
+  ]
+}

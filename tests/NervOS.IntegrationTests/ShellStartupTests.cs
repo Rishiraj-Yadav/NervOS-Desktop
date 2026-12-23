@@ -11,6 +11,7 @@ using Xunit;
 
 namespace NervOS.IntegrationTests;
 
+[Collection("Windows lifecycle")]
 public sealed class ShellStartupTests : IDisposable
 {
     private readonly string id = Guid.NewGuid().ToString("N");
@@ -47,15 +48,25 @@ public sealed class ShellStartupTests : IDisposable
         return process;
     }
 
+    private static async Task SelectTab(AutomationElement window, string name)
+    {
+        var condition = new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+            new PropertyCondition(AutomationElement.NameProperty, name));
+        AutomationElement? tab = null;
+        await Until(() => (tab = window.FindFirst(TreeScope.Descendants, condition)) != null);
+        ((SelectionItemPattern)tab!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+    }
+
     private static async Task Close(Process process)
     {
         var window = AutomationElement.FromHandle(process.MainWindowHandle);
         AutomationElement? Find(string name) => window.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.NameProperty, name));
-        await Until(() => Find("Settings") != null);
-        ((SelectionItemPattern)Find("Settings")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        await Until(() => Find("Quit NervOS") != null);
-        ((InvokePattern)Find("Quit NervOS")!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        await SelectTab(window, "Settings");
+        AutomationElement? quit = null;
+        await Until(() => (quit = Find("Quit NervOS"))?.Current.IsEnabled == true);
+        ((InvokePattern)quit!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(0, process.ExitCode);
     }
@@ -115,8 +126,7 @@ public sealed class ShellStartupTests : IDisposable
         var window = AutomationElement.FromHandle(shell.MainWindowHandle);
         AutomationElement? Find(string name) => window.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.NameProperty, name));
-        await Until(() => Find("Results") != null);
-        ((SelectionItemPattern)Find("Results")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await SelectTab(window, "Results");
         await Until(() => Find("Open rewrite") != null);
         ((InvokePattern)Find("Open rewrite")!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         await Until(() => Find("Copy saved rewrite") != null);
@@ -146,14 +156,11 @@ public sealed class ShellStartupTests : IDisposable
             new PropertyCondition(AutomationElement.NameProperty, name));
         async Task Invoke(string name)
         {
-            await Until(() => Find(name)?.Current.IsEnabled == true);
-            ((InvokePattern)Find(name)!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            AutomationElement? button = null;
+            await Until(() => (button = Find(name))?.Current.IsEnabled == true);
+            ((InvokePattern)button!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
-        async Task Select(string name)
-        {
-            await Until(() => Find(name) != null);
-            ((SelectionItemPattern)Find(name)!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        }
+        Task Select(string name) => SelectTab(window, name);
         await Select("My Agents");
         await Invoke("New task");
         await Until(() => Find("Choose file") != null);
@@ -191,8 +198,7 @@ public sealed class ShellStartupTests : IDisposable
             await Until(() => Find(name) != null);
             ((InvokePattern)Find(name)!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
-        await Until(() => Find("Settings") != null);
-        ((SelectionItemPattern)Find("Settings")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await SelectTab(window, "Settings");
         await Invoke("Start at sign-in");
         await Until(() => File.Exists(shortcut));
         await Invoke("Disable start at sign-in");
@@ -293,6 +299,7 @@ public sealed class ShellStartupTests : IDisposable
         Find("My Agents")!.SetFocus();
         await Key(0x28, "No task activity");
         await Key(0x28, "No saved results");
+        await Key(0x28, "Search plugins");
         await Key(0x28, "Use dark theme");
         await Key(0x09, "Use dark theme");
         await Key(0x20, "Saved on this PC");
@@ -301,8 +308,7 @@ public sealed class ShellStartupTests : IDisposable
 
         process = await Open();
         window = AutomationElement.FromHandle(process.MainWindowHandle);
-        await Until(() => Find("Settings") != null);
-        ((SelectionItemPattern)Find("Settings")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await SelectTab(window, "Settings");
         await Until(() => Find("Use light theme") != null);
         await Close(process);
     }

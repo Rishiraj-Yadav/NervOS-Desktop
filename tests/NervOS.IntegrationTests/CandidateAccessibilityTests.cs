@@ -3,8 +3,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using NervOS.Application.Engine;
 using NervOS.Application.Settings;
-using NervOS.Application.Writing;
 using NervOS.Core.Settings;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
@@ -49,7 +49,7 @@ public sealed class CandidateAccessibilityTests
             foreach (var theme in new[] { Theme.Light, Theme.Dark })
             {
                 var cloud = new ControlledCloud();
-                var vm = new WritingViewModel(new WritingSession(new WritingStore(root), new WindowsCredentials(root), cloud));
+                var vm = new WritingViewModel(new AgentEngine(new WritingStore(root), new WindowsCredentials(root), cloud));
                 await vm.InitializeAsync();
                 await vm.ConnectAsync("synthetic", false);
                 vm.Draft = "Synthetic fixture";
@@ -109,7 +109,7 @@ public sealed class CandidateAccessibilityTests
                                 96 * scale, 96 * scale, PixelFormats.Pbgra32);
                             image.Render(tabs);
                             Assert.Equal(scale, VisualTreeHelper.GetDpi(tab).DpiScaleX);
-                            Assert.Equal(5, Visuals<TabItem>(tabs).Count());
+                            Assert.Equal(6, Visuals<TabItem>(tabs).Count());
                             Assert.All(Visuals<TabItem>(tabs), t => Assert.True(t.TranslatePoint(new Point(0, t.ActualHeight), tabs).Y <= size.Height));
                             var scroll = Visuals<ScrollViewer>(tabs).First();
                             Assert.True(scroll.ExtentWidth <= scroll.ViewportWidth + 1);

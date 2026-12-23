@@ -9,8 +9,8 @@ namespace NervOS.Desktop.Shell;
 public sealed class AgentIcon : IValueConverter
 {
     public object Convert(object value, Type type, object parameter, CultureInfo culture) =>
-        value is Application.Ports.Entry e ? e.AgentId != null ? "\uE77B" : e.IsRewrite ? "\uE70F" :
-            e.AgentName == Core.Agents.Templates.Describe(Core.Agents.Template.Study).Name ? "\uE82D" : "\uE8A5" : "";
+        value is Application.Ports.Entry e ? e.Connected ? "\uE71B" : e.AgentId != null ? "\uE77B" : e.IsRewrite ? "\uE70F" :
+            e.InstanceKey == Core.Agents.AgentKeys.Study ? "\uE82D" : "\uE8A5" : "";
 
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
@@ -20,6 +20,7 @@ public sealed class HistoryFormat : IValueConverter, IMultiValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
         DateTime time => time.ToLocalTime().ToString("g"),
+        Application.Ports.Entry { Connected: true, Stage: Stage.Interrupted } e => e.Status,
         Application.Ports.Entry e when e.Stage == Stage.Queued || e.Stage == Stage.Cancelling || (e.Stage == Stage.Completed && !e.HasResult) => e.Status,
         Application.Ports.Entry { Stage: Stage.Interrupted } => "This request may have reached the provider. Check before running again.",
         Failure failure => WritingViewModel.Explain(failure),

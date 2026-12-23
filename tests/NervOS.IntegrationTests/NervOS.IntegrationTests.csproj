@@ -4,12 +4,19 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PythonSdkTests)' == 'true'">
+    <DefineConstants>$(DefineConstants);PYTHON_SDK</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AdapterTests)' == 'true'">
+    <DefineConstants>$(DefineConstants);LOCAL_ADAPTERS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../CompanionFixture/WordCounter.cs" Link="WordCounter.cs" />
     <ProjectReference Include="../../src/NervOS.Desktop/NervOS.Desktop.csproj" />
     <ProjectReference Include="../../src/NervOS.Infrastructure/NervOS.Infrastructure.csproj" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />

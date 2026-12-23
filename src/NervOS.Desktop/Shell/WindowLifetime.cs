@@ -43,7 +43,7 @@ public partial class MainWindow
         menu = new Forms.ContextMenuStrip();
         ThemeTray();
         menu.Items.Add("Open NervOS", null, (_, _) => Restore());
-        menu.Items.Add("Cancel all", null, (_, _) => RequestCancelAll());
+        menu.Items.Add("Cancel all native tasks", null, (_, _) => RequestCancelAll());
         menu.Items.Add("Quit NervOS", null, (_, _) => RequestQuit());
         using var stream = System.Windows.Application.GetResourceStream(new Uri("/NervOS;component/NervOS.ico", UriKind.Relative)).Stream;
         var mark = new System.Drawing.Icon(stream);
@@ -77,14 +77,14 @@ public partial class MainWindow
         var text = $"NervOS · {count} active";
         if (tray.Text != text) tray.Text = text;
         menu.Items[0].Text = $"Open NervOS · {count} active";
-        menu.Items[1].Enabled = count > 0;
+        menu.Items[1].Enabled = Writing.NativeSending;
         if (Writing.Options.MuteNotifications) notice?.Close();
     }
 
     private void PowerChanged(object sender, PowerModeChangedEventArgs args)
     {
         if (args.Mode == PowerModes.Suspend)
-            Dispatcher.InvokeAsync(async () => await Writing.SuspendAsync());
+            Dispatcher.InvokeAsync(async () => { PairCode.Clear(); await Writing.SuspendAsync(); });
     }
 
     internal Window? Notice => notice;
@@ -158,15 +158,18 @@ public partial class MainWindow
 
     internal async void RequestCancelAll()
     {
-        if (Writing.ActiveCount == 0) return;
+        if (!Writing.NativeSending) return;
         Restore();
-        if (Confirm($"Cancel all {Writing.ActiveCount} active tasks? A provider may still process or bill a request."))
+        if (Confirm("Cancel all native tasks? Use the connection page to request cancellation from supported apps. A provider may still process or bill a request."))
             await Writing.CancelAsync();
     }
 
     private async void HideInTray()
     {
         ApiKey.Clear();
+        PairCode.Clear();
+        if (Writing.AppReviewing) Writing.EditAppText();
+        Writing.ClearMail(true);
         Hide();
         if (Writing.Options.TrayExplained) return;
         if (!Writing.Options.MuteNotifications)
@@ -201,7 +204,7 @@ public partial class MainWindow
         if (count > 0)
         {
             Restore();
-            if (!confirm($"{count} active task(s). A provider may still process or bill a sent request.\n\nYes — Cancel and quit\nNo — Stay in tray"))
+            if (!confirm($"{count} active task(s). Quitting disconnects external apps. A provider may still process or bill a sent request.\n\nYes — Disconnect, cancel native tasks and quit\nNo — Stay in tray"))
             {
                 HideInTray();
                 return;

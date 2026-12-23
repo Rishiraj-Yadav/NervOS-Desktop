@@ -36,7 +36,8 @@ NervOS-2.0/
     NervOS.Core/                    net10.0
       Agents/  Tasks/  Policies/
     NervOS.Application/             net10.0
-      Agents/  Connections/  Tasks/  Results/  Settings/
+      Engine/                       agent, model and task managers, native host, lifecycle events
+      Settings/                     appearance preferences
       Ports/                        storage, dispatch, extraction, credential interfaces
     NervOS.Infrastructure/          net10.0-windows
       Persistence/                  EF Core mappings, DbContext, migrations
@@ -64,3 +65,31 @@ NervOS-2.0/
 Every project uses a matching .csproj name. Keep view, code-behind and view model together by feature. Code-behind handles view concerns such as focus and drag/drop. Keep business rules testable outside WPF. Create test fixtures in the consuming test project. Add a shared fixture project only if duplication warrants it.
 
 Phase 3 initializes the four production projects, UnitTests and IntegrationTests. DesktopTests and installer assets arrive with their first executable checks. Never commit .vs, outputs, developer data, signing material or installer caches. See [storage](database.md) for the separate runtime data tree.
+
+## E4 Python integration
+
+[`sdk/python`](../sdk/python/README.md) contains the installable package, protocol checker, standalone example and Python tests. The opt-in PythonSdkTests.cs journey is the only Desktop integration test that starts the example. Normal builds do not need Python.
+
+## E5 local discovery
+
+See [local discovery](local-discovery.md). LocalDiscovery in Application consumes ILocalRegistrations. Infrastructure implements Windows read-only slots. ConnectedApp handles selection. SDK discovery and adapters live under `sdk/python/nervos_agent`. The optional HTTPS handler and tests live under `sdk/javascript`. No SDK ships inside the WPF process.
+
+## E6 agent packages
+
+Core/Agents/AgentPackage defines the manifest. Application/Engine/AgentManager handles installation. Application/Ports/IPackageFiles is implemented by Infrastructure/Documents/PackageFiles. Desktop/Shell/Packages handles review and sharing. See [the sample](../samples/reading-notes.nervos), [package tests](../tests/NervOS.IntegrationTests/PackageTests.cs) and [migration tests](../tests/NervOS.IntegrationTests/PreferencesTests.cs).
+
+## E7 template catalog
+
+[Packaged templates](../src/NervOS.Application/Catalog) are named embedded resources. Application/Engine/TemplateCatalog reads them. Core/Agents/PackageChange calculates update defaults and permission differences. AgentManager coordinates installation, update, rollback and ITemplateStore. WritingStore persists the definitions. Desktop/Shell/TemplateLibrary and MainWindow expose the [user flow](catalog.md).
+
+## E8 guided workflows
+
+Core owns Agents/PatchSummary and StepPlan. Application uses ToolManager, IDocuments and StepRunner. Infrastructure implements ReadPatch in LocalDocuments. Desktop uses Shell/Workflows, GuidedRun and the existing task and Approval Center panels. See [WorkflowTests](../tests/NervOS.IntegrationTests/WorkflowTests.cs).
+
+## E9 remote agents
+
+Core CompanionAddress validates the distinct remote format. CompanionGateway in Application controls approval, expiry and revocation. Infrastructure CompanionClient owns the pinned TLS transport. Desktop ConnectedApp and MonitorViewModel show remote identity, scope and cost boundaries. See [RemoteAgentTests](../tests/NervOS.IntegrationTests/RemoteAgentTests.cs) and the loopback-only fixture.
+
+## E10 plugins
+
+Core GmailSearch defines query limits. Application PluginManager and IGmail govern connection lifetime and access. Infrastructure GoogleSignIn and GmailClient own browser OAuth, protected storage and bounded Gmail requests. Desktop Shell/Plugins and MainWindow provide the sixth tab. See PluginTests and GmailTests.

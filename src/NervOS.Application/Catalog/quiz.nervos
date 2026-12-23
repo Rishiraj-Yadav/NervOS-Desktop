@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "5cc6449f-cc45-4a3d-9903-bb2da14b1002",
+  "version": "1.0.0",
+  "name": "Practice quiz",
+  "purpose": "Turn a lesson into five short practice questions.",
+  "instructions": "Write five questions based only on the supplied lesson. Put the answers in a separate section at the end and cite the relevant phrase for each. If there is too little information, ask for more.",
+  "requires": [
+    "text"
+  ],
+  "optional": []
+}

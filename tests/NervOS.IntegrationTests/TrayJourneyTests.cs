@@ -1,9 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
 using NervOS.Application.Settings;
-using NervOS.Application.Writing;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
 using NervOS.Infrastructure.Persistence;
@@ -52,7 +52,7 @@ public sealed class TrayJourneyTests
         var theme = await appearance.LoadAsync();
         var cloud = new ControlledCloud();
         var store = new WritingStore(root);
-        var session = new WritingSession(store, new WindowsCredentials(root), cloud);
+        var session = new AgentEngine(store, new WindowsCredentials(root), cloud);
         var vm = new WritingViewModel(session);
         await vm.InitializeAsync();
         await vm.ConnectAsync("synthetic", false);
@@ -126,7 +126,7 @@ public sealed class TrayJourneyTests
         }
         finally
         {
-            await session.StopAsync(TimeSpan.FromSeconds(1));
+            await session.Tasks.StopAsync(TimeSpan.FromSeconds(1));
             if (shell.IsLoaded) { shell.EndSession(); shell.Close(); }
             Directory.Delete(root, true);
         }

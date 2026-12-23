@@ -55,20 +55,21 @@ public sealed class CloudClientTests
                 Assert.Equal(Review.Instructions, root.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString());
                 Assert.Equal(Review.MaxOutputTokens, root.GetProperty("generationConfig").GetProperty("maxOutputTokens").GetInt32());
                 Assert.Equal("MINIMAL", root.GetProperty("generationConfig").GetProperty("thinkingConfig").GetProperty("thinkingLevel").GetString());
-                return Json("""{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"hidden"},{"text":"Rewrite"}]}}]}""");
+                return Json("""{"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":8,"thoughtsTokenCount":3},"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"hidden"},{"text":"Rewrite"}]}}]}""");
             }
             Assert.False(root.GetProperty("store").GetBoolean());
             Assert.Equal(model.Model, root.GetProperty("model").GetString());
             Assert.Equal(review.Text, root.GetProperty("input").GetString());
             Assert.Equal(Review.Instructions, root.GetProperty("instructions").GetString());
             Assert.Equal(Review.MaxOutputTokens, root.GetProperty("max_output_tokens").GetInt32());
-            return Json("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Rewrite"}]}]}""");
+            return Json("""{"usage":{"input_tokens":20,"output_tokens":11},"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Rewrite"}]}]}""");
         });
         using var client = new CloudClient(transport);
         Assert.Equal(Failure.None, await client.TestAsync("synthetic", model, default));
         var reply = await client.WriteAsync("synthetic", review, default);
         Assert.Equal(Failure.None, reply.Failure);
         Assert.Equal("Rewrite", reply.Text);
+        Assert.Equal(new Tokens(20, 11), reply.Usage);
         Assert.Equal(2, transport.Count);
     }
 

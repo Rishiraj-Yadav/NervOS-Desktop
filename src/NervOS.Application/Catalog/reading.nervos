@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "publisher": "NervOS examples",
+  "id": "6bdd15c7-1a71-4b4f-8c1a-5e278f109903",
+  "version": "1.1.0",
+  "name": "Reading notes",
+  "purpose": "Create a study guide and test your understanding with questions.",
+  "instructions": "Use only the supplied passage. List three key ideas in plain language and one example for each. End with two questions and a separate answer key. Identify missing information instead of guessing.",
+  "requires": [
+    "text"
+  ],
+  "optional": [
+    "documents",
+    "text.statistics",
+    "documents.extract"
+  ]
+}

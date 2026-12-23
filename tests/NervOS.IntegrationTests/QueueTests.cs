@@ -1,6 +1,6 @@
 using System.Threading.Channels;
+using NervOS.Application.Engine;
 using NervOS.Application.Ports;
-using NervOS.Application.Writing;
 using NervOS.Core.Agents;
 using NervOS.Core.Writing;
 using NervOS.Desktop.Shell;
@@ -10,11 +10,11 @@ using Xunit;
 
 namespace NervOS.IntegrationTests;
 
-public sealed class QueueTests : IDisposable
+public sealed partial class QueueTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("NervOS-queue-").FullName;
     private readonly BarrierCloud cloud = new();
-    private readonly WritingSession session;
+    private readonly AgentEngine session;
     private readonly WritingStore store;
     private static readonly Destination Model = Destination.Supported[0];
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(8);
@@ -46,13 +46,13 @@ public sealed class QueueTests : IDisposable
     {
         new SqlitePreferences(root).Open();
         store = new WritingStore(root);
-        session = new WritingSession(store, new WindowsCredentials(root), cloud);
+        session = new AgentEngine(store, new WindowsCredentials(root), cloud, organizer: new NervOS.Infrastructure.Documents.LocalDocuments(root));
         session.Restore();
     }
 
-    private async Task Connect() => Assert.Equal(Failure.None, await session.ConnectAsync(Model, "synthetic", false, default));
+    private async Task Connect() => Assert.Equal(Failure.None, await session.Models.ConnectAsync(Model, "synthetic", false, default));
     private Task<Reply> Submit(string text, AgentProfile? agent = null) =>
-        session.SubmitAsync(session.Prepare(text, agent)!, text, true);
+        session.Tasks.SubmitAsync(session.Tasks.Prepare(text, agent)!, text, true);
 
     private sealed class InlineCancellation : ICloud
     {
@@ -73,12 +73,12 @@ public sealed class QueueTests : IDisposable
     public async Task InlineCancellationCannotDispatchAnotherWaitingRequest()
     {
         var inline = new InlineCancellation();
-        var other = new WritingSession(store, new WindowsCredentials(root), inline);
-        await other.ConnectAsync(Model, "synthetic", false, default);
-        var first = other.SubmitAsync(other.Prepare("one")!, "one", true);
+        var other = new AgentEngine(store, new WindowsCredentials(root), inline);
+        await other.Models.ConnectAsync(Model, "synthetic", false, default);
+        var first = other.Tasks.SubmitAsync(other.Tasks.Prepare("one")!, "one", true);
         await inline.Started.Task.WaitAsync(Wait);
-        var second = other.SubmitAsync(other.Prepare("two")!, "two", true);
-        other.Cancel();
+        var second = other.Tasks.SubmitAsync(other.Tasks.Prepare("two")!, "two", true);
+        other.Tasks.Cancel();
         Assert.Equal(1, inline.Calls);
         Assert.Equal(Failure.Cancelled, (await first).Failure);
         Assert.Equal(Failure.Cancelled, (await second).Failure);
@@ -90,7 +90,7 @@ public sealed class QueueTests : IDisposable
         await Connect();
         var vm = new WritingViewModel(session);
         await vm.InitializeAsync();
-        var profile = session.SaveProfile(null, "Reviewer", "", "Review", Model);
+        var profile = session.Agents.SaveProfile(null, "Reviewer", "", "Review", Model);
         var first = Submit("one");
         var running = await cloud.Next();
         var second = Submit("two", profile);
@@ -122,7 +122,7 @@ public sealed class QueueTests : IDisposable
         await Task.WhenAll(second, fourth);
         Assert.Equal(1, cloud.Peak);
         Assert.Equal(3, cloud.Submissions);
-        Assert.Equal(0, session.ActiveCount);
+        Assert.Equal(0, session.Tasks.ActiveCount);
         await vm.Reload();
         await vm.InspectAsync(vm.Results.First());
         Assert.Contains("Completed", vm.Timeline);
@@ -141,17 +141,17 @@ public sealed class QueueTests : IDisposable
     public async Task RevocationCancelsQueuedAndRejectsLateRunningOutput(string operation)
     {
         await Connect();
-        var profile = session.SaveProfile(null, "Reviewer", "", "Review", Model);
+        var profile = session.Agents.SaveProfile(null, "Reviewer", "", "Review", Model);
         var first = Submit("one", profile);
         var call = await cloud.Next();
         var second = Submit("two", profile);
         switch (operation)
         {
-            case "disconnect": session.Disconnect(); break;
+            case "disconnect": session.Models.Disconnect(); break;
             case "replace": await Connect(); break;
-            case "privacy": session.SetLocalOnly(true); break;
-            case "disable": session.SetEnabled(profile, false); break;
-            case "remove": session.Remove(profile); break;
+            case "privacy": session.Models.SetLocalOnly(true); break;
+            case "disable": session.Agents.SetEnabled(profile, false); break;
+            case "remove": session.Agents.Remove(profile); break;
         }
         Assert.True(call.Token.IsCancellationRequested);
         Assert.Equal(Failure.Cancelled, (await second.WaitAsync(Wait)).Failure);
@@ -175,16 +175,16 @@ public sealed class QueueTests : IDisposable
             saving.SetResult();
             if (!release.Wait(Wait)) throw new StorageException();
         });
-        var writer = new WritingSession(barrier, new WindowsCredentials(root), cloud);
-        await writer.ConnectAsync(Model, "synthetic", false, default);
-        var task = writer.SubmitAsync(writer.Prepare("one")!, "one", true);
+        var writer = new AgentEngine(barrier, new WindowsCredentials(root), cloud);
+        await writer.Models.ConnectAsync(Model, "synthetic", false, default);
+        var task = writer.Tasks.SubmitAsync(writer.Tasks.Prepare("one")!, "one", true);
         (await cloud.Next()).Finish();
         await saving.Task.WaitAsync(Wait);
         var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancel = Task.Run(() =>
         {
             attempted.SetResult();
-            writer.Cancel();
+            writer.Tasks.Cancel();
         });
         await attempted.Task.WaitAsync(Wait);
         Assert.False(cancel.IsCompleted);
@@ -199,13 +199,16 @@ public sealed class QueueTests : IDisposable
 
     private sealed class CommitBarrier(IWritingStore inner, Action beforeCommit) : IWritingStore
     {
-        public void Move(Guid id, Stage from, Stage to, Failure failure, string? result, string? sourceName)
+        public Limits Limits() => inner.Limits();
+        public void SetLimits(Limits value) => inner.SetLimits(value);
+        public List<Usage> Month(DateOnly day) => inner.Month(day);
+        public void Move(Guid id, Stage from, Stage to, Failure failure, string? result, string? sourceName, Usage? usage = null)
         {
             if (to == Stage.Completed) beforeCommit();
-            inner.Move(id, from, to, failure, result, sourceName);
+            inner.Move(id, from, to, failure, result, sourceName, usage);
         }
-        public void Begin(Guid id, Guid reviewId, Connection connection, AgentProfile? agent, Template template) =>
-            inner.Begin(id, reviewId, connection, agent, template);
+        public void Begin(Guid id, Guid reviewId, Connection connection, AgentProfile? agent, Template template, StepTag? step = null) =>
+            inner.Begin(id, reviewId, connection, agent, template, step);
         public Connection? Current() => inner.Current();
         public void SetConnection(Connection? value) => inner.SetConnection(value);
         public bool LocalOnly() => inner.LocalOnly();
@@ -227,7 +230,7 @@ public sealed class QueueTests : IDisposable
     {
         await Connect();
         var fault = new CommitBarrier(store, () => { });
-        var vm = new WritingViewModel(new WritingSession(fault, new WindowsCredentials(root), cloud));
+        var vm = new WritingViewModel(new AgentEngine(fault, new WindowsCredentials(root), cloud));
         foreach (var input in new[] { "one", "two" })
         {
             var submission = Submit(input);
@@ -262,7 +265,7 @@ public sealed class QueueTests : IDisposable
         store.SetConnection(null);
         call.Finish();
         var saved = await first;
-        session.Cancel(saved.TaskId);
+        session.Tasks.Cancel(saved.TaskId);
         Assert.Equal("Synthetic result", store.Result(saved.TaskId!.Value));
         Assert.Equal(Failure.Stale, (await waiting).Failure);
         Assert.Equal(1, cloud.Submissions);
@@ -275,7 +278,7 @@ public sealed class QueueTests : IDisposable
         var first = Submit("one");
         var call = await cloud.Next();
         var queued = Submit("two");
-        session.Suspend();
+        session.Tasks.Suspend();
         Assert.True(call.Token.IsCancellationRequested);
         call.Finish();
         Assert.Equal(Failure.Uncertain, (await first).Failure);
@@ -298,14 +301,14 @@ public sealed class QueueTests : IDisposable
         var active = Submit("two");
         var call = await cloud.Next();
         var waiting = Submit("three");
-        session.Cancel();
+        session.Tasks.Cancel();
         Assert.Equal(Failure.Cancelled, (await waiting).Failure);
         Assert.True(call.Token.IsCancellationRequested);
-        Assert.False(await session.StopAsync(TimeSpan.FromMilliseconds(100)).WaitAsync(Wait));
-        Assert.Null(session.Prepare("late"));
+        Assert.False(await session.Tasks.StopAsync(TimeSpan.FromMilliseconds(100)).WaitAsync(Wait));
+        Assert.Null(session.Tasks.Prepare("late"));
         call.Finish();
         Assert.Equal(Failure.Cancelled, (await active).Failure);
-        Assert.True(await session.StopAsync(Wait));
+        Assert.True(await session.Tasks.StopAsync(Wait));
         Assert.Equal(2, cloud.Submissions);
         Assert.Equal("Synthetic result", store.Result(saved.TaskId!.Value));
     }

@@ -79,19 +79,29 @@ public partial class MainWindow
     private async void OpenHit()
     {
         if (Hits.SelectedItem is not WritingViewModel.Match hit) return;
+        var query = SearchBox.Text;
         SearchBox.Clear();
         if (hit.Result is Entry result) await ActivateResultAsync(result.Id);
-        else if (hit.Agent != null) ShowAgent(hit.Agent);
+        else if (hit.Organizer || hit.Agent != null || hit.ConnectedKey != null)
+        {
+            var id = hit.ConnectedKey ?? (hit.Organizer ? Core.Agents.AgentKeys.Organizer : WritingViewModel.Key(hit.Agent!));
+            if (Writing.ResolveAgent(id) is { } row) ShowProfile(row, query);
+        }
     }
 
     private double directoryOffset;
     private void SwitchPanel(StackPanel panel)
     {
-        if (panel == DetailPanel && MyAgents.IsSelected && TaskPanel.IsVisible) Writing.Navigate(false);
+        if ((panel == ProfilePanel || panel == OrganizerPanel || panel == StepsPanel || panel == CompanionPanel || panel == ExternalPanel || panel == ManagerPanel || panel == MonitorPanel) && MyAgents.IsSelected && TaskPanel.IsVisible) Writing.Navigate(false);
+        if (CompanionPanel.IsVisible && panel != CompanionPanel) { PairCode.Clear(); Writing.EditAppText(); }
+        if (ChatPanel.IsVisible && panel != ChatPanel) Writing.Navigate(false);
+        if (StepsPanel.IsVisible && panel != StepsPanel) Writing.StepConsent = false;
         if (MyAgents.IsSelected && DirectoryPanel.IsVisible) directoryOffset = Page.VerticalOffset;
-        foreach (var view in new[] { DirectoryPanel, DetailPanel, TaskPanel })
+        if (SharePanel.Visibility == Visibility.Visible && panel != SharePanel) Writing.ClearShare();
+        foreach (var view in new[] { DirectoryPanel, CatalogPanel, VersionPanel, SharePanel, ToolPanel, OrganizerPanel, StepsPanel, ExternalPanel, ManagerPanel, ProfilePanel, CompanionPanel, MonitorPanel, ChatPanel, TaskPanel })
             view.Visibility = view == panel ? Visibility.Visible : Visibility.Collapsed;
         MyAgents.IsSelected = true;
+        if (panel == DirectoryPanel) RefreshCards();
         if (Tabs.IsLoaded) Dispatcher.InvokeAsync(() =>
         {
             if (MyAgents.IsSelected && panel.IsVisible) Page.ScrollToVerticalOffset(panel == DirectoryPanel ? directoryOffset : 0);
@@ -101,14 +111,7 @@ public partial class MainWindow
     {
         Writing.Navigate(false);
         SwitchPanel(DirectoryPanel);
-        RefreshCards();
     }
-    private void ShowAgent(WritingViewModel.Choice agent)
-    {
-        DetailPanel.DataContext = Writing.Describe(agent);
-        SwitchPanel(DetailPanel);
-    }
-    private void CardDetails(object sender, RoutedEventArgs e) => ShowAgent(((WritingViewModel.Card)((Button)sender).DataContext).Choice);
     private void SizeCards(object sender, SizeChangedEventArgs e) => Cards.Tag = Math.Clamp((int)(e.NewSize.Width / 276), 1, 3);
     private void FilterCards(object sender, RoutedEventArgs e) => RefreshCards();
     private void ClearCards(object sender, RoutedEventArgs e)
@@ -118,20 +121,15 @@ public partial class MainWindow
     }
     private void RefreshCards()
     {
-        if (Cards == null) return;
-        Cards.ItemsSource = Writing.Cards(AgentQuery.Text, AgentKind.SelectedIndex, AgentState.SelectedIndex).ToArray();
-        NoCards.Visibility = Cards.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (DetailPanel?.DataContext is WritingViewModel.Card detail)
-        {
-            var choice = Writing.Choices.FirstOrDefault(c => c.Agent?.Id == detail.Choice.Agent?.Id && c.Template == detail.Choice.Template);
-            if (choice != null) DetailPanel.DataContext = Writing.Describe(choice);
-        }
-    }
-    private void CardHistory(object sender, RoutedEventArgs e)
-    {
-        var card = (WritingViewModel.Card)((Button)sender).DataContext;
-        ShowActivity(sender, e);
-        Writing.FilterAgent(card.Choice);
+        if (Cards == null || OrganizerCard == null) return;
+        RefreshManager();
+        if (DirectoryPanel.Visibility != Visibility.Visible) return;
+        var rows = Writing.Cards(AgentQuery.Text, AgentKind.SelectedIndex, AgentState.SelectedIndex).ToArray();
+        Cards.ItemsSource = rows.Where(r => !r.Organizer).ToArray();
+        var organizer = rows.FirstOrDefault(r => r.Organizer);
+        OrganizerCard.DataContext = organizer;
+        OrganizerCard.Visibility = organizer != null ? Visibility.Visible : Visibility.Collapsed;
+        NoCards.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void RunCard(WritingViewModel.Card card)
     {
@@ -139,9 +137,8 @@ public partial class MainWindow
         Writing.Current = card.Choice;
         StartWriting(this, new());
     }
-    private async void CardAction(object sender, RoutedEventArgs e)
+    private async void ActivateCard(WritingViewModel.Card card)
     {
-        var card = (WritingViewModel.Card)((Button)sender).DataContext;
         if (card.Available) RunCard(card);
         else if (card.Disabled)
         {
@@ -154,40 +151,5 @@ public partial class MainWindow
             if (card.Model == null && Writing.Targets.Any(t => t.Local)) RunCard(card);
             else OpenSetup(Writing.LocalOnly || card.Model?.Local == true);
         }
-    }
-    private void MoreActions(object sender, RoutedEventArgs e)
-    {
-        var button = (Button)sender;
-        var card = (WritingViewModel.Card)button.DataContext;
-        var menu = new ContextMenu
-        {
-            PlacementTarget = button,
-            Background = (System.Windows.Media.Brush)Resources["Surface"],
-            Foreground = (System.Windows.Media.Brush)Resources["Ink"],
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
-        };
-        menu.Resources = Resources;
-        void Item(string title, Action action)
-        {
-            var item = new MenuItem { Header = title, Style = (Style)Resources["ActionItem"] };
-            item.Click += (_, _) => action();
-            menu.Items.Add(item);
-        }
-        void Manage(Action action)
-        {
-            if (!CanSwitch()) return;
-            Writing.Current = card.Choice;
-            action();
-        }
-        Item("Details", () => ShowAgent(card.Choice));
-        if (!card.Disabled) Item("Run task", () => RunCard(card));
-        Item("Duplicate", () => Manage(() => { StartWriting(button, e); Writing.Edit(false, true); }));
-        if (card.Choice.Agent != null)
-        {
-            Item("Edit", () => Manage(() => { StartWriting(button, e); Writing.Edit(false, false); }));
-            Item(card.Disabled ? "Enable" : "Disable", () => Manage(() => ToggleProfile(button, e)));
-            Item("Remove", () => Manage(() => RemoveProfile(button, e)));
-        }
-        menu.IsOpen = true;
     }
 }
