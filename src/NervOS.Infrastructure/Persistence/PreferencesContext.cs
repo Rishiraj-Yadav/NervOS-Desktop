@@ -37,6 +37,7 @@ internal sealed class PreferencesContext(DbContextOptions<PreferencesContext> op
         modelBuilder.Entity<WritingResult>().HasKey(r => r.TaskId);
         task.HasOne(t => t.Result).WithOne().HasForeignKey<WritingResult>(r => r.TaskId);
         modelBuilder.Entity<WritingEvent>().HasKey(e => new { e.TaskId, e.Sequence });
+        modelBuilder.Entity<WritingEvent>().Property(e => e.Attempt).HasDefaultValue(1);
         task.HasMany<WritingEvent>().WithOne().HasForeignKey(e => e.TaskId);
     }
 }

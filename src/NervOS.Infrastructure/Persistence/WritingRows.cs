@@ -69,6 +69,7 @@ internal sealed class WritingEvent
 {
     public Guid TaskId { get; set; }
     public int Sequence { get; set; }
+    public int Attempt { get; set; }
     public DateTime AtUtc { get; set; }
     public Stage Stage { get; set; }
     public Failure Failure { get; set; }

@@ -28,7 +28,7 @@ public sealed class CredentialException : Exception;
 public sealed class StorageException : Exception;
 
 public sealed record DesktopOptions(bool QuitOnClose = false, bool MuteNotifications = false, bool TrayExplained = false);
-public sealed record TaskEvent(DateTime AtUtc, Stage Stage, Failure Failure);
+public sealed record TaskEvent(DateTime AtUtc, Stage Stage, Failure Failure, int Attempt = 1);
 public sealed record StepTag(Guid RunId, int Number, string Name);
 public sealed record Entry(Guid Id, Destination Target, DateTime UpdatedUtc, Stage Stage, Failure Failure, bool HasResult,
     Guid? AgentId, string AgentName, int AgentVersion, string? SourceName = null, long QueueOrder = 0,

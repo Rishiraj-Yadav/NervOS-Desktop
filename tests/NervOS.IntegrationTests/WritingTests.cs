@@ -234,6 +234,56 @@ public sealed class WritingTests : IDisposable
     }
 
     [Fact]
+    public void EventSequenceIncludesPendingEventsAndIncrementsAfterPersistedEvents()
+    {
+        var id = Guid.NewGuid();
+        store.BeginConnected(id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Synthetic app", new string('A', 64));
+        store.Move(id, Stage.Running, Stage.Cancelling, Failure.None, null, null, null);
+        store.Move(id, Stage.Cancelling, Stage.Interrupted, Failure.Uncertain, null, null, null);
+
+        Assert.Equal([Stage.Queued, Stage.Running, Stage.Cancelling, Stage.Interrupted], store.Events(id).Select(e => e.Stage));
+        Assert.All(store.Events(id), e => Assert.Equal(1, e.Attempt));
+
+        using (var db = SqlitePreferences.Connect(Database, SqliteOpenMode.ReadWrite))
+        using (var context = SqlitePreferences.Context(db))
+        {
+            var sequences = context.TaskEvents.Where(e => e.TaskId == id).OrderBy(e => e.Sequence).Select(e => e.Sequence).ToList();
+            Assert.Equal([1, 2, 3, 4], sequences);
+        }
+    }
+
+    [Fact]
+    public async Task EventReaderAndActivityTimelineShowMoreThanFourSeededEvents()
+    {
+        await Connect();
+        var id = Guid.NewGuid();
+        store.Begin(id, Guid.NewGuid(), session.Models.Connection!);
+
+        using (var db = SqlitePreferences.Connect(Database, SqliteOpenMode.ReadWrite))
+        using (var context = SqlitePreferences.Context(db))
+        {
+            context.TaskEvents.AddRange(
+                new WritingEvent { TaskId = id, Sequence = 2, AtUtc = new DateTime(2026, 12, 24, 10, 0, 2, DateTimeKind.Utc), Stage = Stage.Running, Failure = Failure.None, Attempt = 1 },
+                new WritingEvent { TaskId = id, Sequence = 3, AtUtc = new DateTime(2026, 12, 24, 10, 0, 3, DateTimeKind.Utc), Stage = Stage.Cancelling, Failure = Failure.None, Attempt = 1 },
+                new WritingEvent { TaskId = id, Sequence = 4, AtUtc = new DateTime(2026, 12, 24, 10, 0, 4, DateTimeKind.Utc), Stage = Stage.Interrupted, Failure = Failure.None, Attempt = 1 },
+                new WritingEvent { TaskId = id, Sequence = 5, AtUtc = new DateTime(2026, 12, 24, 10, 0, 5, DateTimeKind.Utc), Stage = Stage.Failed, Failure = Failure.None, Attempt = 1 },
+                new WritingEvent { TaskId = id, Sequence = 6, AtUtc = new DateTime(2026, 12, 24, 10, 0, 6, DateTimeKind.Utc), Stage = Stage.Completed, Failure = Failure.None, Attempt = 1 });
+            context.SaveChanges();
+        }
+
+        var events = store.Events(id);
+        Assert.Equal(6, events.Count);
+        Assert.Equal([Stage.Queued, Stage.Running, Stage.Cancelling, Stage.Interrupted, Stage.Failed, Stage.Completed], events.Select(e => e.Stage));
+        Assert.All(events, e => Assert.Equal(1, e.Attempt));
+
+        var view = new WritingViewModel(session);
+        await view.InspectAsync(Assert.Single(store.History()));
+        Assert.Equal(7, view.Timeline.Split('\n').Length);
+        Assert.Contains("Queued", view.Timeline);
+        Assert.Contains("Completed", view.Timeline);
+    }
+
+    [Fact]
     public async Task OversizedOrBlankInputNeverProducesReview()
     {
         await Connect();

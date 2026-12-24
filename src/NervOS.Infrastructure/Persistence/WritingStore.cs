@@ -86,7 +86,7 @@ public sealed class WritingStore(string root) : IWritingStore, IConnectedStore, 
     });
 
     public List<TaskEvent> Events(Guid id) => WithContext(db => db.TaskEvents.Where(e => e.TaskId == id)
-        .OrderBy(e => e.Sequence).Select(e => new TaskEvent(DateTime.SpecifyKind(e.AtUtc, DateTimeKind.Utc), e.Stage, e.Failure)).ToList());
+        .OrderBy(e => e.Sequence).Select(e => new TaskEvent(DateTime.SpecifyKind(e.AtUtc, DateTimeKind.Utc), e.Stage, e.Failure, e.Attempt)).ToList());
 
     public void SetLocalOnly(bool enabled) => WithContext(db =>
     {
@@ -220,11 +220,23 @@ public sealed class WritingStore(string root) : IWritingStore, IConnectedStore, 
         return db.SaveChanges();
     });
 
-    private static void Record(PreferencesContext db, WritingTask task, int sequence) =>
+    private static int NextSequence(PreferencesContext db, Guid taskId)
+    {
+        var saved = db.TaskEvents.Where(e => e.TaskId == taskId).Select(e => (int?)e.Sequence).Max() ?? 0;
+        var pending = db.ChangeTracker.Entries<WritingEvent>()
+            .Where(e => e.State == EntityState.Added && e.Entity.TaskId == taskId)
+            .Select(e => e.Entity.Sequence)
+            .DefaultIfEmpty(0)
+            .Max();
+        return Math.Max(saved, pending) + 1;
+    }
+
+    private static void Record(PreferencesContext db, WritingTask task, int attempt = 1) =>
         db.TaskEvents.Add(new WritingEvent
         {
             TaskId = task.Id,
-            Sequence = sequence,
+            Sequence = NextSequence(db, task.Id),
+            Attempt = attempt,
             Stage = task.Stage,
             Failure = task.Failure,
             AtUtc = task.UpdatedUtc
@@ -233,11 +245,10 @@ public sealed class WritingStore(string root) : IWritingStore, IConnectedStore, 
     private static void TransitionTo(PreferencesContext db, WritingTask task, Stage to, Failure failure)
     {
         if (!Transition.Allows(task.Stage, to)) throw new StorageException();
-        var sequence = task.Stage switch { Stage.Queued => 2, Stage.Running => 3, _ => 4 };
         task.Stage = to;
         task.Failure = failure;
         task.UpdatedUtc = DateTime.UtcNow;
-        Record(db, task, sequence);
+        Record(db, task);
     }
 
     internal static void InterruptUnfinished(PreferencesContext db)

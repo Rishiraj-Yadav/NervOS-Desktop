@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using NervOS.Application.Ports;
 using NervOS.Application.Settings;
 using NervOS.Core.Settings;
+using NervOS.Core.Writing;
 using NervOS.Infrastructure.Persistence;
 using Xunit;
 
@@ -31,7 +32,37 @@ public sealed class PreferencesTests : IDisposable
         await appearance.SaveAsync(Theme.Dark);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => appearance.SaveAsync((Theme)99));
         Assert.Equal(Theme.Dark, new SqlitePreferences(root).Open());
-        Assert.Equal(12L, Query(Database, "SELECT count(*) FROM __EFMigrationsHistory"));
+        Assert.Equal(13L, Query(Database, "SELECT count(*) FROM __EFMigrationsHistory"));
+    }
+
+    [Fact]
+    public void TaskEventAttemptMigrationPreservesExistingHistory()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Database)!);
+        using (var db = SqlitePreferences.Connect(Database, SqliteOpenMode.ReadWriteCreate))
+        using (var context = SqlitePreferences.Context(db))
+            context.Database.Migrate("20261222144605_TemplateLibrary");
+
+        Query(Database, """
+            INSERT INTO Tasks (Id,ReviewId,Revision,Agent,AgentVersion,Provider,Model,Stage,Failure,UpdatedUtc)
+            VALUES ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222',
+                    '33333333-3333-3333-3333-333333333333','Study Buddy',1,0,'gpt-5.4-mini',2,0,'2026-12-19 10:00:00');
+            INSERT INTO TaskEvents (TaskId,Sequence,AtUtc,Stage,Failure) VALUES
+                ('11111111-1111-1111-1111-111111111111',1,'2026-12-19 10:00:00',0,0),
+                ('11111111-1111-1111-1111-111111111111',2,'2026-12-19 10:00:01',1,0),
+                ('11111111-1111-1111-1111-111111111111',3,'2026-12-19 10:00:02',2,0);
+            INSERT INTO Results (TaskId,Text) VALUES ('11111111-1111-1111-1111-111111111111','Existing result');
+            """);
+
+        new SqlitePreferences(root).Open();
+        var store = new WritingStore(root);
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var events = store.Events(id);
+        Assert.Equal([Stage.Queued, Stage.Running, Stage.Completed], events.Select(e => e.Stage));
+        Assert.All(events, e => Assert.Equal(1, e.Attempt));
+        Assert.Equal("Existing result", store.Result(id));
+        Assert.Equal(3L, Query(Path.Combine(root, "Backups", "pre-upgrade.db"), "SELECT count(*) FROM TaskEvents"));
+        Assert.Equal(12L, Query(Path.Combine(root, "Backups", "pre-upgrade.db"), "SELECT count(*) FROM __EFMigrationsHistory"));
     }
 
     [Fact]
