@@ -8,7 +8,7 @@ M5 adds QueueLifecycle. Tasks.QueueOrder defaults to zero for historical rows. S
 
 Phase 15 adds GuidedSteps. Tasks.RunId is a shared opaque GUID, StepNumber is one-based and StepName is a fixed label from Core. All three are nullable for ordinary tasks and existing history. The task insert records them together. Intermediate outputs are saved using the normal Results policy. Pending inputs, plan state and consent are never persisted. Related results are matched by run ID. Removing a result does not remove its siblings. Earlier builds reject this schema. Preserve the backup when testing an upgrade.
 
-Each connection revision is a new GUID. If Remember is selected, the revision names a user-protected blob in Credentials. The database contains the provider, model, revision and remember flag. A restart requires reconnection for session credentials and fresh discovery for local models. Task metadata records a unique review ID, connection revision, assistant label, optional profile ID, version, model, provider, outcome and UTC update time. Removing a profile leaves these snapshots intact. Each event has a per-task sequence. A result uses its task ID as the primary key. Startup interrupts unfinished tasks without provider access.
+Each connection revision is a new GUID. If Remember is selected, the revision names a user-protected blob in Credentials. The database contains the provider, model, revision and remember flag. A restart requires reconnection for session credentials and fresh discovery for local models. Task metadata records a unique review ID, connection revision, assistant label, optional profile ID, version, model, provider, outcome and UTC update time. Removing a profile leaves these snapshots intact. Each event has a per-task sequence and an Attempt number starting at 1; the attempt column is non-null and existing events migrate as attempt 1. Event sequence numbers increase from the latest event for that task. A result uses its task ID as the primary key. Startup interrupts unfinished tasks without provider access.
 
 Startup checks that the applied migrations match a prefix of the known sequence. Under exclusive ownership, a pending migration on an existing database first creates a SQLite backup in Backups/pre-upgrade.db. A stale EF migration lock can then be cleared. A newer schema or failed migration blocks startup with recovery guidance. No automatic reset or restore occurs.
 
@@ -28,7 +28,7 @@ Keep binaries separate. Tests supply a temporary root before storage, logging, s
 | Connections | Stable ID, provider, selected model, revision and optional credential reference. No raw key. |
 | Agents | ID, name, description, instructions, enabled flag, allowed inputs, connection selection, version and timestamps. Duplicates are independent. |
 | Tasks | ID, unique review ID, order key, optional live agent reference, historical name/version, provider kind, model, revision, state, safe outcome code and UTC times. No source text or request body. |
-| TaskEvents | Task ID and sequence uniquely order event type, UTC time and safe reason code. No arbitrary payload. |
+| TaskEvents | Task ID and sequence uniquely order event type, one-based attempt number, UTC time and safe reason code. No arbitrary payload or fixed event-count limit. |
 | Results | ID, unique task ID, output text, optional source basename and completion time. No original document, full path or raw prompt. |
 
 Index state plus order key for dispatch, agent plus time for history and result time for recent outputs. Store UTC and render local time.
